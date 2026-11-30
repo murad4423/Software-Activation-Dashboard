@@ -16,7 +16,7 @@ import {
   cleanComponents, cleanHospital, clientIp, collection, fail, findOrCreateDevice, getSettings, isFingerprint, json,
   LIFETIME_END, licenceFor, logEvent, rateLimit, RATE_LIMITED, readJson, serverTimestamp, timestamp,
 } from './licensing.js';
-import { assetDownloadLocation, listReleases, repoLabel, sameVersion } from './releases.js';
+import { assetDownloadLocation, cleanUpdatePolicy, listReleases, pickRelease, repoLabel, sameVersion } from './releases.js';
 
 // ----- POST /<app>/api/activate -----
 // New PC -> a trial record (trial length from the dashboard's settings, default 30 days) and its licence.
@@ -174,6 +174,7 @@ export const updateHandler = (product) => async (request, context) => {
     ]);
     const config = configSnap.exists ? configSnap.data() : {};
     const isTest = deviceSnap.exists && deviceSnap.data().testDevice === true;
+    const policy = deviceSnap.exists ? deviceSnap.data().updatePolicy : null;
     if (deviceSnap.exists) {
       await deviceSnap.ref.update({
         appVersion: String(body.appVersion || '').slice(0, 30),
@@ -193,13 +194,10 @@ export const updateHandler = (product) => async (request, context) => {
       });
       await logEvent(product, 'tv-first-seen', fp, { appVersion: String(body.appVersion || '').slice(0, 30) });
     }
-    const releases = (await listReleases(product)).filter((r) => r.manifest);
-    let target = null;
-    if (isTest) target = releases[0] || null;
-    else if (!config.paused && config.releasedVersion) target = releases.find((r) => !r.prerelease && sameVersion(r.version, config.releasedVersion)) || null;
-    if (!target) {
-      return json(200, { release: null, message: config.paused && !isTest ? 'Updates are paused right now. Please check again later.' : 'No update is available right now.' });
-    }
+    // The device's own update rule (dashboard, per device) wins over "Released to all" / Test PC.
+    const picked = pickRelease({ releases: await listReleases(product), config, isTest, policy, appVersion: String(body.appVersion || '') });
+    const target = picked.release;
+    if (!target) return json(200, { release: null, message: picked.message || 'No update is available right now.' });
     const origin = new URL(request.url).origin;
     return json(200, {
       release: {
@@ -426,6 +424,20 @@ function adminActions(product) {
       return ok();
     },
 
+    // Per-device update rule: default | latest | none | versions (with a list). Any time, as often as needed.
+    async setUpdatePolicy(body, admin) {
+      const { ref, device } = await deviceRef(body.fingerprint);
+      const policy = cleanUpdatePolicy({ mode: body.mode, versions: body.versions });
+      if (policy.mode === 'versions' && policy.versions.length === 0) return bad('Choose at least one version.');
+      await ref.update({ updatePolicy: policy, updatedAt: serverTimestamp() });
+      await logEvent(product, 'update-policy', device.fingerprint, {
+        rule: policy.mode === 'versions' ? `versions ${policy.versions.join(', ')}` : policy.mode,
+        by: admin.email,
+        hospitalName: device.hospitalName || '',
+      });
+      return ok({ policy });
+    },
+
     async licence(body) {
       const { device } = await deviceRef(body.fingerprint);
       return ok(licenceFor(product, device));
@@ -502,7 +514,7 @@ function adminActions(product) {
  * unsuspend, licence, approveReset, dismissReset, saveSettings — is a licence action, and this product has no
  * licence and no licence key, so it is refused by name rather than failing somewhere deeper with a confusing error.
  */
-const UPDATES_ONLY_ACTIONS = new Set(['releases', 'setReleased', 'setPaused', 'setTestDevice', 'setNote', 'deleteDevice']);
+const UPDATES_ONLY_ACTIONS = new Set(['releases', 'setReleased', 'setPaused', 'setTestDevice', 'setUpdatePolicy', 'setNote', 'deleteDevice']);
 
 export const adminHandler = (product) => {
   const actions = adminActions(product);

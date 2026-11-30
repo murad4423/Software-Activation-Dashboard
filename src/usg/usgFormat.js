@@ -43,6 +43,7 @@ export const EVENT_TEXT = {
   reactivated: 'Activated again (same PC)',
   renewed: 'Renewed',
   lifetime: 'Lifetime licence given',
+  'update-policy': 'Update rule changed',
   'end-date-set': 'End date changed',
   suspended: 'Suspended',
   unsuspended: 'Suspension lifted',

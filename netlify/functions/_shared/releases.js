@@ -143,3 +143,44 @@ export async function assetDownloadLocation(product, assetId) {
   if (res.status >= 300 && res.status < 400 && res.headers.get('location')) return res.headers.get('location');
   throw new Error(`GitHub did not give a download address (${res.status}).`);
 }
+
+// ----- which release one device is offered -----
+
+export const UPDATE_MODES = ['default', 'latest', 'none', 'versions'];
+
+/** A stored per-device update rule, cleaned: { mode, versions } (versions only for mode "versions"). */
+export function cleanUpdatePolicy(raw) {
+  const mode = UPDATE_MODES.includes(raw?.mode) ? raw.mode : 'default';
+  const versions = mode === 'versions'
+    ? [...new Set((Array.isArray(raw.versions) ? raw.versions : []).map((v) => String(v).replace(/^v/i, '').trim()).filter((v) => parseVersion(v)))].slice(0, 50)
+    : [];
+  return { mode, versions };
+}
+
+/**
+ * The release offered to one device, or { release: null, message }.
+ *  - rule "none":     nothing, ever.
+ *  - rule "latest":   the newest signed release (not pre-release), even while updates are paused.
+ *  - rule "versions": only the chosen versions: the highest chosen one that is newer than the installed version
+ *                     (else the highest chosen one; the app then says it is up to date). Also while paused.
+ *  - rule "default":  test device -> newest signed (pre-releases too); others -> "Released to all", unless paused.
+ * `releases` are listReleases() rows, newest first; only rows with a valid signed manifest are used.
+ */
+export function pickRelease({ releases, config = {}, isTest = false, policy, appVersion = '' }) {
+  const usable = (releases || []).filter((r) => r.manifest);
+  const rule = cleanUpdatePolicy(policy);
+  const none = (message) => ({ release: null, message });
+  if (rule.mode === 'none') return none('Updates are switched off for this device.');
+  if (rule.mode === 'latest') return { release: usable.find((r) => !r.prerelease) || null, message: 'No update is available right now.' };
+  if (rule.mode === 'versions') {
+    const chosen = usable.filter((r) => rule.versions.some((v) => sameVersion(r.version, v)))
+      .sort((a, b) => compareVersions(b.version, a.version));
+    if (chosen.length === 0) return none('No update is available right now.');
+    const newer = parseVersion(appVersion) ? chosen.filter((r) => compareVersions(r.version, appVersion) > 0) : chosen;
+    return { release: newer[0] || chosen[0], message: '' };
+  }
+  if (isTest) return { release: usable[0] || null, message: 'No update is available right now.' };
+  if (config.paused) return none('Updates are paused right now. Please check again later.');
+  if (!config.releasedVersion) return none('No update is available right now.');
+  return { release: usable.find((r) => !r.prerelease && sameVersion(r.version, config.releasedVersion)) || null, message: 'No update is available right now.' };
+}

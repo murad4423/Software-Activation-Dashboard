@@ -215,3 +215,10 @@ button.danger { background: var(--danger); }
   .usg-actions { padding-left: 16px; padding-right: 16px; }
   .usg-action-row, .usg-two-col, .usg-stat-3 { grid-template-columns: 1fr; }
 }
+
+/* ----- device page ("#/<app>/device/<fp>") and per-device update rule ----- */
+.device-page-head { margin: 4px 0 14px; }
+.device-page-card { display: flex; flex-direction: column; gap: 18px; }
+.device-page-card .detail-panel { margin: 0; }
+.usg-version-picks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 8px 0 4px; }
+.table-row-clickable .chevron { font-size: 18px; }

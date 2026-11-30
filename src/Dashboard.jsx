@@ -3,6 +3,7 @@ import { signOut } from 'firebase/auth';
 import { auth } from './firebase';
 import { APPS } from './usg/apps.js';
 import LicencePanel from './usg/UsgPanel.jsx';
+import { closeDevice, useRoute } from './usg/route.js';
 
 // All the desktop apps (SMRG, USG Reporting, X-ray and the Display Hub) use the same licence system; the switch picks
 // the one shown. The TV app is on the end: same update system, no licence (apps.js -> updatesOnly).
@@ -18,10 +19,14 @@ function readProduct() {
 }
 
 export default function Dashboard() {
-  const [product, setProduct] = useState(readProduct);
+  const [chosen, setProduct] = useState(readProduct);
+  const route = useRoute();
+  // A device page link ("#/<app>/device/<fp>") opens that app, whatever was chosen last.
+  const product = route.fp && APPS[route.app] ? route.app : chosen;
   const current = APPS[product];
 
   function choose(key) {
+    if (route.fp) closeDevice();
     setProduct(key);
     try {
       localStorage.setItem('dashboard.product', key);

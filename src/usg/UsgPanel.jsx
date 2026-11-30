@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import { appAdmin } from '../api';
 import { AppContext, useApp } from './apps.js';
 import { EVENT_TEXT, daysLeft, fmtDate, pcDisplayId, toDate, usgStatus } from './usgFormat.js';
+import { closeDevice, deviceHref, openDevice, useRoute } from './route.js';
 
 // Licences, updates and settings of one desktop app (USG or SMRG, see apps.js). Reads Firestore directly (admin-only
 // rules), changes everything through the app's <key>-admin function. Collections: <key>Devices, <key>ResetRequests,
@@ -88,6 +89,7 @@ function DeviceActions({ device }) {
   const [endDate, setEndDate] = useState(() => toDate(device.endAt)?.toISOString().slice(0, 10) || '');
   const [note, setNote] = useState(device.note || '');
   const [licence, setLicence] = useState(null);
+  const lifetime = device.plan === 'lifetime';
   const events = useCollection(`${app.key}Events`, where('fingerprint', '==', fp), limit(100));
 
   // Keep the inputs in step with the live record (e.g. after a renewal changed the end date).
@@ -130,6 +132,7 @@ function DeviceActions({ device }) {
       {error && <div className="error">{error}</div>}
       {info && <div className="usg-info">{info}</div>}
 
+      {!lifetime && (
       <div className="usg-action-group">
         <span className="field-label">Renew subscription</span>
         <div className="card-actions">
@@ -142,12 +145,21 @@ function DeviceActions({ device }) {
         </div>
         <span className="muted small">Adds calendar months from the current end date (or from today if it has already ended). 12 months = yearly plan.</span>
       </div>
+      )}
 
       <div className="usg-action-group">
         <span className="field-label">Lifetime licence</span>
         <div className="card-actions">
-          {device.plan === 'lifetime' ? (
-            <span className="status status-success">Lifetime — no end date</span>
+          {lifetime ? (
+            <>
+              <span className="status status-success">Lifetime — activated, never ends</span>
+              <button className="secondary" disabled={!!busy} onClick={() => {
+                const d = window.prompt('End the lifetime licence?\n\nIt becomes a normal paid licence that ends on this date (YYYY-MM-DD):', '');
+                if (d === null) return;
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(d.trim())) { setError('Enter the date as YYYY-MM-DD.'); return; }
+                run('end', 'setEnd', { endDate: `${d.trim()}T23:59:59Z` }, () => setInfo(`Lifetime ended. The licence now ends on ${d.trim()}.`));
+              }}>End lifetime…</button>
+            </>
           ) : (
             <button disabled={!!busy} onClick={() => {
               const from = device.status === 'trial' ? ' (it is on a trial now)' : '';
@@ -160,10 +172,13 @@ function DeviceActions({ device }) {
             }}>{busy === 'lifetime' ? 'Working…' : 'Make lifetime'}</button>
           )}
         </div>
-        <span className="muted small">Works from a trial or a paid licence. It never ends and needs nothing more from you. To end it, set an exact end date below.</span>
+        <span className="muted small">{lifetime
+          ? 'No months or dates to manage: this licence is activated for good.'
+          : 'Works from a trial or a paid licence. It never ends and needs nothing more from you.'}</span>
       </div>
 
       <div className="usg-action-row">
+        {!lifetime && (
         <div className="usg-action-group">
           <span className="field-label">Set exact end date</span>
           <div className="card-actions">
@@ -175,6 +190,7 @@ function DeviceActions({ device }) {
             }}>Save date</button>
           </div>
         </div>
+        )}
 
         <div className="usg-action-group">
           <span className="field-label">Access</span>
@@ -225,6 +241,7 @@ function DeviceActions({ device }) {
                 {e.amount ? ` · ${e.amount}` : ''}
                 {e.note ? ` · ${e.note}` : ''}
                 {e.reason ? ` · ${e.reason}` : ''}
+                {e.rule ? ` · ${e.rule}` : ''}
                 {e.via ? ` · ${e.via}` : ''}
               </li>
             ))}
@@ -247,6 +264,182 @@ function DeviceActions({ device }) {
   );
 }
 
+// ----- one device: its own update rule -----
+
+const RULE_TEXT = {
+  default: 'Default — the version "Released to all" (Test PC: newest)',
+  latest: 'Latest — always the newest release',
+  none: 'No updates — never offered an update',
+  versions: 'Only these versions',
+};
+
+export function ruleLabel(policy) {
+  const p = policy || { mode: 'default' };
+  if (p.mode === 'versions') return `Only ${(p.versions || []).join(', ')}`;
+  return { default: 'Default', latest: 'Latest', none: 'No updates' }[p.mode] || 'Default';
+}
+
+function UpdateRuleBox({ device }) {
+  const app = useApp();
+  const current = device.updatePolicy || { mode: 'default', versions: [] };
+  const [mode, setMode] = useState(current.mode || 'default');
+  const [picked, setPicked] = useState(() => new Set(current.versions || []));
+  const [releases, setReleases] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
+  const unit = app.updatesOnly ? 'TV' : app.unit || 'PC';
+  const key = JSON.stringify(current);
+
+  useEffect(() => {
+    setMode(current.mode || 'default');
+    setPicked(new Set(current.versions || []));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  useEffect(() => {
+    let live = true;
+    appAdmin(app, 'releases', { fresh: false })
+      .then((r) => live && setReleases((r.releases || []).filter((x) => x.manifest)))
+      .catch((e) => live && setError(e.message));
+    return () => { live = false; };
+  }, [app]);
+
+  function toggle(v) {
+    const next = new Set(picked);
+    if (next.has(v)) next.delete(v); else next.add(v);
+    setPicked(next);
+  }
+
+  async function save() {
+    setBusy(true);
+    setError('');
+    setInfo('');
+    try {
+      await appAdmin(app, 'setUpdatePolicy', { fingerprint: device.fingerprint, mode, versions: [...picked] });
+      setInfo(`Saved: ${ruleLabel({ mode, versions: [...picked] })}. The ${unit} uses it at its next update check (within 6 hours, or "Check for update").`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const changed = mode !== (current.mode || 'default') ||
+    (mode === 'versions' && JSON.stringify([...picked].sort()) !== JSON.stringify([...(current.versions || [])].sort()));
+
+  return (
+    <div className="usg-action-group">
+      <span className="field-label">Updates for this {unit}</span>
+      {error && <div className="error">{error}</div>}
+      {info && <div className="usg-info">{info}</div>}
+      <div className="card-actions">
+        <select value={mode} onChange={(e) => setMode(e.target.value)} disabled={busy}>
+          {Object.entries(RULE_TEXT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+        </select>
+        <button disabled={busy || !changed || (mode === 'versions' && picked.size === 0)} onClick={save}>{busy ? 'Saving…' : 'Save rule'}</button>
+        <span className="muted small">Now: <strong>{ruleLabel(current)}</strong> · installed {device.appVersion || '—'}</span>
+      </div>
+      {mode === 'versions' && (
+        <div className="usg-version-picks">
+          {releases === null && <span className="muted small">Loading versions…</span>}
+          {releases && releases.length === 0 && <span className="muted small">No signed releases on GitHub.</span>}
+          {releases && releases.map((r) => (
+            <label key={r.id} className="usg-check">
+              <input type="checkbox" checked={picked.has(r.version)} onChange={() => toggle(r.version)} disabled={busy} />
+              {r.version}{r.prerelease ? ' (pre-release)' : ''}
+            </label>
+          ))}
+        </div>
+      )}
+      <span className="muted small">
+        Change it any time. "Only these versions" offers the highest chosen version newer than the installed one.
+        Android cannot go back to an older version than the one installed. Latest and chosen versions are offered even while updates are paused.
+      </span>
+    </div>
+  );
+}
+
+// ----- one device: its own page ("#/<app>/device/<fp>") -----
+
+function DeviceDetails({ d, tv }) {
+  if (tv) {
+    return (
+      <div className="detail-panel">
+        <div className="detail-col">
+          <div className="detail-item"><span className="field-label">Model</span>{d.model}</div>
+          <div className="detail-item"><span className="field-label">Android</span>{d.androidVersion || '—'}</div>
+        </div>
+        <div className="detail-col">
+          <div className="detail-item"><span className="field-label">Version</span>{d.appVersion || '—'}{d.versionCode ? ` (${d.versionCode})` : ''}</div>
+          <div className="detail-item"><span className="field-label">Last update check</span>{fmtDate(d.lastUpdateCheckAt, true)}</div>
+        </div>
+        <div className="detail-col">
+          <div className="detail-item"><span className="field-label">Fingerprint</span><code className="wrap">{d.fingerprint}</code></div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="detail-panel">
+      <div className="detail-col">
+        <div className="detail-item"><span className="field-label">Email</span>{d.hospital?.email || '—'}</div>
+        <div className="detail-item"><span className="field-label">Phone</span>{d.hospital?.phone || '—'}</div>
+        <div className="detail-item"><span className="field-label">Address</span>{d.hospital?.address || '—'}</div>
+        <div className="detail-item"><span className="field-label">City</span>{d.hospital?.city || '—'}</div>
+      </div>
+      <div className="detail-col">
+        <div className="detail-item"><span className="field-label">Fingerprint</span><code className="wrap">{d.fingerprint}</code></div>
+        <div className="detail-item"><span className="field-label">Activated</span>{d.activatedVia || '—'} · {fmtDate(d.createdAt, true)}</div>
+        <div className="detail-item"><span className="field-label">Trial</span>{fmtDate(d.trialStartAt)} → {fmtDate(d.trialEndAt)}</div>
+        <div className="detail-item"><span className="field-label">Plan</span>{d.plan || '—'}{d.paidSince ? ` · paid since ${fmtDate(d.paidSince)}` : ''}</div>
+      </div>
+      <div className="detail-col">
+        <div className="detail-item"><span className="field-label">Licence ends</span>{d.plan === 'lifetime' ? 'Never (lifetime)' : <>{fmtDate(d.endAt, true)} ({daysLeft(d.endAt)} days)</>}</div>
+        <div className="detail-item"><span className="field-label">Version</span>{d.appVersion || '—'}</div>
+        <div className="detail-item"><span className="field-label">Last sync</span>{fmtDate(d.lastSyncAt, true)}</div>
+        <div className="detail-item"><span className="field-label">Last update check</span>{fmtDate(d.lastUpdateCheckAt, true)}</div>
+        {d.status === 'suspended' && <div className="detail-item"><span className="field-label">Suspended because</span>{d.suspendReason || '—'}</div>}
+      </div>
+    </div>
+  );
+}
+
+function DevicePage({ devices, fp }) {
+  const app = useApp();
+  const unit = app.updatesOnly ? 'TV' : app.unit || 'PC';
+  const back = app.updatesOnly ? 'All TVs' : 'All hospitals / PCs';
+  if (devices === null) return <main><p className="muted">Loading…</p></main>;
+  const d = devices.find((x) => (x.fingerprint || x.id || '').toLowerCase() === fp);
+  return (
+    <main>
+      <div className="device-page-head">
+        <button className="secondary" onClick={closeDevice}>← {back}</button>
+      </div>
+      {!d ? (
+        <p className="muted empty-state">This {unit} is not in the list (it may have been reset).</p>
+      ) : (
+        <>
+          <div className="section-head">
+            <div>
+              <h2>{d.hospitalName || d.model || unit} {!app.updatesOnly && <StatusBadge status={usgStatus(d)} />}</h2>
+              <p className="muted">
+                {d.hospitalId ? `#${d.hospitalId} · ` : ''}{unit} <CopyChip value={d.fingerprint} label={pcDisplayId(d.fingerprint)} />
+                {d.machineName ? ` · ${d.machineName}` : ''}{d.testDevice ? ` · test ${unit}` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="card device-page-card">
+            <DeviceDetails d={d} tv={!!app.updatesOnly} />
+            <UpdateRuleBox key={`rule-${d.id}`} device={d} />
+            {!app.updatesOnly && <DeviceActions key={d.id} device={d} />}
+          </div>
+        </>
+      )}
+    </main>
+  );
+}
+
 // ----- tabs -----
 
 function DevicesTab({ devices }) {
@@ -254,8 +447,6 @@ function DevicesTab({ devices }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortKey, setSortKey] = useState('endAt');
-  const [openId, setOpenId] = useState(null);
-
   const enriched = useMemo(() => (devices || []).map((d) => ({ ...d, _status: usgStatus(d) })), [devices]);
 
   const stats = useMemo(() => {
@@ -346,11 +537,12 @@ function DevicesTab({ devices }) {
           </thead>
           <tbody>
             {filtered.map((d) => {
-              const open = openId === d.id;
               return (
                 <React.Fragment key={d.id}>
-                  <tr className="table-row-clickable" onClick={() => setOpenId(open ? null : d.id)}>
-                    <td className="expand-cell"><span className={`chevron ${open ? 'chevron-open' : ''}`}>▸</span></td>
+                  <tr className="table-row-clickable" title="Open this PC's page (Ctrl-click or middle-click: new tab)"
+                    onClick={(e) => openDevice(e, app.key, d.fingerprint)}
+                    onAuxClick={(e) => { if (e.button === 1) openDevice(e, app.key, d.fingerprint); }}>
+                    <td className="expand-cell"><span className="chevron">›</span></td>
                     <td>
                       <div className="institution-cell">
                         <strong>{d.hospitalName || '—'}</strong>
@@ -371,36 +563,10 @@ function DevicesTab({ devices }) {
                     </td>
                     <td><StatusBadge status={d._status} /></td>
                     <td className="small">{d.plan === 'lifetime' ? 'Never (lifetime)' : fmtDate(d.endAt)}</td>
-                    <td className="small">{d.appVersion || '—'}</td>
+                    <td className="small">{d.appVersion || '—'}
+                      {d.updatePolicy && d.updatePolicy.mode !== 'default' && <div className="muted small">update: {ruleLabel(d.updatePolicy)}</div>}</td>
                     <td className="small">{fmtDate(d.lastSyncAt || d.lastSeenAt, true)}</td>
                   </tr>
-                  {open && (
-                    <tr className="detail-row">
-                      <td colSpan={8}>
-                        <div className="detail-panel">
-                          <div className="detail-col">
-                            <div className="detail-item"><span className="field-label">Email</span>{d.hospital?.email || '—'}</div>
-                            <div className="detail-item"><span className="field-label">Phone</span>{d.hospital?.phone || '—'}</div>
-                            <div className="detail-item"><span className="field-label">Address</span>{d.hospital?.address || '—'}</div>
-                            <div className="detail-item"><span className="field-label">City</span>{d.hospital?.city || '—'}</div>
-                          </div>
-                          <div className="detail-col">
-                            <div className="detail-item"><span className="field-label">Fingerprint</span><code className="wrap">{d.fingerprint}</code></div>
-                            <div className="detail-item"><span className="field-label">Activated</span>{d.activatedVia || '—'} · {fmtDate(d.createdAt, true)}</div>
-                            <div className="detail-item"><span className="field-label">Trial</span>{fmtDate(d.trialStartAt)} → {fmtDate(d.trialEndAt)}</div>
-                            <div className="detail-item"><span className="field-label">Plan</span>{d.plan || '—'}{d.paidSince ? ` · paid since ${fmtDate(d.paidSince)}` : ''}</div>
-                          </div>
-                          <div className="detail-col">
-                            <div className="detail-item"><span className="field-label">Licence ends</span>{d.plan === 'lifetime' ? 'Never (lifetime)' : <>{fmtDate(d.endAt, true)} ({daysLeft(d.endAt)} days)</>}</div>
-                            <div className="detail-item"><span className="field-label">Last sync</span>{fmtDate(d.lastSyncAt, true)}</div>
-                            <div className="detail-item"><span className="field-label">Last update check</span>{fmtDate(d.lastUpdateCheckAt, true)}</div>
-                            {d.status === 'suspended' && <div className="detail-item"><span className="field-label">Suspended because</span>{d.suspendReason || '—'}</div>}
-                          </div>
-                        </div>
-                        <DeviceActions key={d.id} device={d} />
-                      </td>
-                    </tr>
-                  )}
                 </React.Fragment>
               );
             })}
@@ -523,6 +689,7 @@ function UpdatesTab({ devices }) {
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
   }, [devices]);
   const testPcs = (devices || []).filter((d) => d.testDevice);
+  const ruled = (devices || []).filter((d) => d.updatePolicy && d.updatePolicy.mode !== 'default');
 
   const config = data?.config || {};
   const released = config.releasedVersion || null;
@@ -606,6 +773,20 @@ function UpdatesTab({ devices }) {
           )}
         </div>
       </div>
+
+      <h3 className="usg-subhead">{units} with their own update rule</h3>
+      {ruled.length === 0 ? (
+        <p className="muted small">None: every {unit} follows "Released to all". Open a {unit}'s page to give it its own rule (Latest, No updates, or only chosen versions).</p>
+      ) : (
+        <ul className="usg-history">
+          {ruled.map((d) => (
+            <li key={d.id}>
+              <a href={deviceHref(app.key, d.fingerprint)}>{d.hospitalName || d.model || unit} · {pcDisplayId(d.fingerprint)}</a>
+              {' · '}<strong>{ruleLabel(d.updatePolicy)}</strong> · installed {d.appVersion || '—'}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -684,13 +865,15 @@ function TvsTab({ devices }) {
             {rows.map((d) => (
               <tr key={d.id}>
                 <td><CopyChip value={pcDisplayId(d.fingerprint)} label="copy" />{d.testDevice && <div><span className="badge">Test TV</span></div>}</td>
-                <td className="small">{d.model || '—'}</td>
+                <td className="small">{d.model || '—'}
+                  {d.updatePolicy && d.updatePolicy.mode !== 'default' && <div className="muted small">update: {ruleLabel(d.updatePolicy)}</div>}</td>
                 <td className="small"><strong>{d.appVersion || '—'}</strong>{d.versionCode ? <span className="muted"> ({d.versionCode})</span> : null}</td>
                 <td className="small">{d.androidVersion || '—'}</td>
                 <td className="small">{fmtDate(d.lastUpdateCheckAt, true)}</td>
                 <td className="small">{d.note || '—'}</td>
                 <td>
                   <div className="card-actions">
+                    <button disabled={!!busy} onClick={(e) => openDevice(e, app.key, d.fingerprint)}>Open</button>
                     <button
                       className="secondary"
                       disabled={!!busy}
@@ -755,7 +938,7 @@ function ActivityTab() {
                   <td>{EVENT_TEXT[e.type] || e.type}</td>
                   <td className="small">{e.hospitalName || ''}{e.fingerprint ? ` ${pcDisplayId(e.fingerprint)}` : ''}</td>
                   <td className="small">
-                    {[e.months && `${e.months} month(s)`, e.to && `→ ${fmtDate(e.to)}`, e.amount, e.note, e.reason, e.version, e.via, e.trialDays && `${e.trialDays}-day trial`, e.by]
+                    {[e.months && `${e.months} month(s)`, e.to && `→ ${fmtDate(e.to)}`, e.rule, e.amount, e.note, e.reason, e.version, e.via, e.trialDays && `${e.trialDays}-day trial`, e.by]
                       .filter(Boolean).join(' · ')}
                   </td>
                 </tr>
@@ -824,6 +1007,10 @@ function PanelBody() {
   const devices = useCollection(`${app.key}Devices`, orderBy('createdAt', 'desc'));
   const resets = useCollection(app.updatesOnly ? null : `${app.key}ResetRequests`, orderBy('createdAt', 'desc'), limit(100));
   const pendingResets = (resets || []).filter((r) => r.status === 'pending').length;
+  const route = useRoute();
+
+  // One device's own page.
+  if (route.fp && route.app === app.key) return <DevicePage devices={devices} fp={route.fp} />;
 
   if (app.updatesOnly) {
     return (
