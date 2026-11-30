@@ -143,6 +143,26 @@ function DeviceActions({ device }) {
         <span className="muted small">Adds calendar months from the current end date (or from today if it has already ended). 12 months = yearly plan.</span>
       </div>
 
+      <div className="usg-action-group">
+        <span className="field-label">Lifetime licence</span>
+        <div className="card-actions">
+          {device.plan === 'lifetime' ? (
+            <span className="status status-success">Lifetime — no end date</span>
+          ) : (
+            <button disabled={!!busy} onClick={() => {
+              const from = device.status === 'trial' ? ' (it is on a trial now)' : '';
+              if (!window.confirm(`Give ${device.hospitalName || 'this PC'} a LIFETIME licence${from}?\n\nIt never needs renewal. The amount and payment note above are saved with it.`)) return;
+              run('lifetime', 'lifetime', { amount, note: payNote }, () => {
+                setInfo('Lifetime licence given. The PC picks it up at its next sync (within 12 hours when online, or "Check licence now").');
+                setAmount('');
+                setPayNote('');
+              });
+            }}>{busy === 'lifetime' ? 'Working…' : 'Make lifetime'}</button>
+          )}
+        </div>
+        <span className="muted small">Works from a trial or a paid licence. Stored end date: 31 Dec 2037 (the latest every app can read). To end it, set an exact end date below.</span>
+      </div>
+
       <div className="usg-action-row">
         <div className="usg-action-group">
           <span className="field-label">Set exact end date</span>
@@ -243,7 +263,7 @@ function DevicesTab({ devices }) {
     for (const d of enriched) {
       const k = d._status.key;
       if (k === 'trial-active' || k === 'trial-ending') s.trial += 1;
-      if (k === 'paid-active' || k === 'paid-ending') s.paid += 1;
+      if (k === 'paid-active' || k === 'paid-ending' || k === 'paid-lifetime') s.paid += 1;
       if (k.endsWith('-ending')) s.ending += 1;
       if (k.endsWith('-expired') || k === 'suspended') s.expired += 1;
     }
@@ -295,6 +315,7 @@ function DevicesTab({ devices }) {
           <option value="all">All statuses</option>
           <option value="trial-">Trial</option>
           <option value="paid-">Paid</option>
+          <option value="-lifetime">Lifetime</option>
           <option value="-ending">Ending soon</option>
           <option value="-expired">Expired</option>
           <option value="suspended">Suspended</option>

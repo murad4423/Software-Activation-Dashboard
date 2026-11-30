@@ -280,6 +280,7 @@ export const notFoundHandler = () => async () =>
 // Body: { action, ...fields }. Every change is written to <app>Events.
 //
 // Licences:  renew {fingerprint, months, amount?, note?}  -> +N calendar months from max(today, current end); status active
+//            lifetime {fingerprint, amount?, note?}         -> plan lifetime, end 2037-12-31, status active (also from a trial)
 //            setEnd {fingerprint, endDate}                -> exact end date (e.g. to correct a mistake)
 //            suspend / unsuspend {fingerprint, reason?}
 //            setNote {fingerprint, note}
@@ -292,6 +293,17 @@ export const notFoundHandler = () => async () =>
 
 const ok = (body = {}) => json(200, { success: true, ...body });
 const bad = (message, status = 400) => json(status, { success: false, message });
+
+/**
+ * End date of a lifetime licence. Not 2099: the token's "exp" (seconds) must stay below 2^31 (19 Jan 2038), because
+ * an app that reads it as a 32-bit number would see a negative date and call the licence expired.
+ */
+export const LIFETIME_END = new Date('2037-12-31T23:59:59Z');
+
+const toIso = (v) => {
+  const d = v?.toDate ? v.toDate() : v ? new Date(v) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toISOString() : '';
+};
 
 function addMonths(date, months) {
   const result = new Date(date.getTime());
@@ -317,6 +329,7 @@ function adminActions(product) {
       const months = Number(body.months);
       if (!Number.isInteger(months) || months < 1 || months > 60) return bad('Months must be a whole number from 1 to 60.');
       const { ref, device } = await deviceRef(body.fingerprint);
+      if (device.plan === 'lifetime') return bad('This PC already has a lifetime licence. To end it, set an exact end date.');
       const now = new Date();
       const currentEnd = device.endAt?.toDate ? device.endAt.toDate() : now;
       const base = currentEnd > now ? currentEnd : now;
@@ -343,11 +356,43 @@ function adminActions(product) {
       return ok({ endAt: endAt.toISOString() });
     },
 
+    // Lifetime: paid for good, also straight from a trial. Suspension still works and is kept as it is.
+    async lifetime(body, admin) {
+      const { ref, device } = await deviceRef(body.fingerprint);
+      if (device.plan === 'lifetime') return ok({ endAt: toIso(device.endAt) });
+      const now = new Date();
+      const suspended = device.status === 'suspended';
+      await ref.update({
+        status: suspended ? 'suspended' : 'active',
+        ...(suspended ? { statusBeforeSuspend: 'active' } : {}),
+        plan: 'lifetime',
+        endAt: timestamp(LIFETIME_END),
+        paidSince: device.paidSince || timestamp(now),
+        lastRenewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await logEvent(product, 'lifetime', device.fingerprint, {
+        from: toIso(device.endAt),
+        fromStatus: device.status || '',
+        amount: String(body.amount || '').slice(0, 30),
+        note: String(body.note || '').slice(0, 300),
+        by: admin.email,
+        hospitalName: device.hospitalName || '',
+      });
+      return ok({ endAt: LIFETIME_END.toISOString() });
+    },
+
     async setEnd(body, admin) {
       const endAt = new Date(body.endDate);
       if (Number.isNaN(endAt.getTime())) return bad('Invalid date.');
       const { ref, device } = await deviceRef(body.fingerprint);
-      await ref.update({ endAt: timestamp(endAt), ...(device.status === 'trial' ? { trialEndAt: timestamp(endAt) } : {}), updatedAt: serverTimestamp() });
+      await ref.update({
+        endAt: timestamp(endAt),
+        ...(device.status === 'trial' ? { trialEndAt: timestamp(endAt) } : {}),
+        // An exact end date ends a lifetime licence (it becomes a normal paid one).
+        ...(device.plan === 'lifetime' ? { plan: 'yearly' } : {}),
+        updatedAt: serverTimestamp(),
+      });
       await logEvent(product, 'end-date-set', device.fingerprint, { to: endAt.toISOString(), by: admin.email, hospitalName: device.hospitalName || '' });
       return ok({ endAt: endAt.toISOString() });
     },

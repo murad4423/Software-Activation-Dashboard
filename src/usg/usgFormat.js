@@ -28,6 +28,7 @@ export function daysLeft(ts) {
 /** One status for a USG device record: what the PC will show after its next sync. */
 export function usgStatus(d) {
   if (d.status === 'suspended') return { key: 'suspended', label: 'Suspended', tone: 'danger' };
+  if (d.status === 'active' && d.plan === 'lifetime') return { key: 'paid-lifetime', label: 'Lifetime', tone: 'success' };
   const left = daysLeft(d.endAt);
   const paid = d.status === 'active';
   const name = paid ? (d.plan === 'yearly' ? 'Yearly' : 'Monthly') : 'Trial';
@@ -41,6 +42,7 @@ export const EVENT_TEXT = {
   'trial-started': 'Trial started',
   reactivated: 'Activated again (same PC)',
   renewed: 'Renewed',
+  lifetime: 'Lifetime licence given',
   'end-date-set': 'End date changed',
   suspended: 'Suspended',
   unsuspended: 'Suspension lifted',

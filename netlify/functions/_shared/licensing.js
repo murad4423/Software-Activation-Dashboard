@@ -65,7 +65,7 @@ function privateKeyPem(product) {
 }
 
 /** ES256 JWT. The signature is the raw 64-byte r||s ("ieee-p1363"), as JWT requires. */
-export function signToken(privateKey, { issuer, fingerprint, hospitalId, hospitalName, status, issuedAt, expiresAt }) {
+export function signToken(privateKey, { issuer, fingerprint, hospitalId, hospitalName, status, issuedAt, expiresAt, extra }) {
   const header = base64url(JSON.stringify({ alg: 'ES256', typ: 'JWT' }));
   const payload = base64url(
     JSON.stringify({
@@ -76,6 +76,8 @@ export function signToken(privateKey, { issuer, fingerprint, hospitalId, hospita
       hn: hospitalName ?? undefined,
       iat: Math.floor(issuedAt.getTime() / 1000),
       exp: Math.floor(expiresAt.getTime() / 1000),
+      // extra claims (lifetime: lt); undefined for normal licences, so their tokens stay exactly as before
+      ...(extra || {}),
     })
   );
   const signature = sign('sha256', Buffer.from(`${header}.${payload}`), { key: createPrivateKey(privateKey), dsaEncoding: 'ieee-p1363' });
@@ -132,6 +134,8 @@ export function licenceFor(product, device) {
     status: device.status === 'suspended' ? 'suspended' : device.status === 'trial' ? 'trial' : 'active',
     issuedAt: new Date(),
     expiresAt: toDate(device.endAt),
+    // lifetime licence: apps that know it show "Lifetime" instead of the 2037 end date; others ignore it
+    extra: device.plan === 'lifetime' ? { lt: 1 } : undefined,
   };
   return { token: signToken(key, licence), code: makeActivationCode(key, licence), status: licence.status, expiresAt: licence.expiresAt.toISOString() };
 }
