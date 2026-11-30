@@ -14,7 +14,7 @@
 import { requireAdmin } from './adminAuth.js';
 import {
   cleanComponents, cleanHospital, clientIp, collection, fail, findOrCreateDevice, getSettings, isFingerprint, json,
-  licenceFor, logEvent, rateLimit, RATE_LIMITED, readJson, serverTimestamp, timestamp,
+  LIFETIME_END, licenceFor, logEvent, rateLimit, RATE_LIMITED, readJson, serverTimestamp, timestamp,
 } from './licensing.js';
 import { assetDownloadLocation, listReleases, repoLabel, sameVersion } from './releases.js';
 
@@ -280,7 +280,7 @@ export const notFoundHandler = () => async () =>
 // Body: { action, ...fields }. Every change is written to <app>Events.
 //
 // Licences:  renew {fingerprint, months, amount?, note?}  -> +N calendar months from max(today, current end); status active
-//            lifetime {fingerprint, amount?, note?}         -> plan lifetime, end 2037-12-31, status active (also from a trial)
+//            lifetime {fingerprint, amount?, note?}         -> plan lifetime, end 2150-12-31 (never in practice), status active (also from a trial)
 //            setEnd {fingerprint, endDate}                -> exact end date (e.g. to correct a mistake)
 //            suspend / unsuspend {fingerprint, reason?}
 //            setNote {fingerprint, note}
@@ -294,11 +294,6 @@ export const notFoundHandler = () => async () =>
 const ok = (body = {}) => json(200, { success: true, ...body });
 const bad = (message, status = 400) => json(status, { success: false, message });
 
-/**
- * End date of a lifetime licence. Not 2099: the token's "exp" (seconds) must stay below 2^31 (19 Jan 2038), because
- * an app that reads it as a 32-bit number would see a negative date and call the licence expired.
- */
-export const LIFETIME_END = new Date('2037-12-31T23:59:59Z');
 
 const toIso = (v) => {
   const d = v?.toDate ? v.toDate() : v ? new Date(v) : null;
@@ -359,7 +354,11 @@ function adminActions(product) {
     // Lifetime: paid for good, also straight from a trial. Suspension still works and is kept as it is.
     async lifetime(body, admin) {
       const { ref, device } = await deviceRef(body.fingerprint);
-      if (device.plan === 'lifetime') return ok({ endAt: toIso(device.endAt) });
+      if (device.plan === 'lifetime') {
+        // Already lifetime: only bring an older stored end date (2037, first version) up to the current one.
+        await ref.update({ endAt: timestamp(LIFETIME_END), updatedAt: serverTimestamp() });
+        return ok({ endAt: LIFETIME_END.toISOString() });
+      }
       const now = new Date();
       const suspended = device.status === 'suspended';
       await ref.update({

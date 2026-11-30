@@ -160,7 +160,7 @@ function DeviceActions({ device }) {
             }}>{busy === 'lifetime' ? 'Working…' : 'Make lifetime'}</button>
           )}
         </div>
-        <span className="muted small">Works from a trial or a paid licence. Stored end date: 31 Dec 2037 (the latest every app can read). To end it, set an exact end date below.</span>
+        <span className="muted small">Works from a trial or a paid licence. It never ends and needs nothing more from you. To end it, set an exact end date below.</span>
       </div>
 
       <div className="usg-action-row">
@@ -370,7 +370,7 @@ function DevicesTab({ devices }) {
                       </div>
                     </td>
                     <td><StatusBadge status={d._status} /></td>
-                    <td className="small">{fmtDate(d.endAt)}</td>
+                    <td className="small">{d.plan === 'lifetime' ? 'Never (lifetime)' : fmtDate(d.endAt)}</td>
                     <td className="small">{d.appVersion || '—'}</td>
                     <td className="small">{fmtDate(d.lastSyncAt || d.lastSeenAt, true)}</td>
                   </tr>
@@ -391,7 +391,7 @@ function DevicesTab({ devices }) {
                             <div className="detail-item"><span className="field-label">Plan</span>{d.plan || '—'}{d.paidSince ? ` · paid since ${fmtDate(d.paidSince)}` : ''}</div>
                           </div>
                           <div className="detail-col">
-                            <div className="detail-item"><span className="field-label">Licence ends</span>{fmtDate(d.endAt, true)} ({daysLeft(d.endAt)} days)</div>
+                            <div className="detail-item"><span className="field-label">Licence ends</span>{d.plan === 'lifetime' ? 'Never (lifetime)' : <>{fmtDate(d.endAt, true)} ({daysLeft(d.endAt)} days)</>}</div>
                             <div className="detail-item"><span className="field-label">Last sync</span>{fmtDate(d.lastSyncAt, true)}</div>
                             <div className="detail-item"><span className="field-label">Last update check</span>{fmtDate(d.lastUpdateCheckAt, true)}</div>
                             {d.status === 'suspended' && <div className="detail-item"><span className="field-label">Suspended because</span>{d.suspendReason || '—'}</div>}

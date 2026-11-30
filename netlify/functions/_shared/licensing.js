@@ -118,6 +118,13 @@ export function makeActivationCode(privateKey, { codePrefix, fingerprint, hospit
 
 // ----- device records -> licences -----
 
+/**
+ * End date of a lifetime licence: 31 Dec 2150, i.e. never in practice. Every SmartMed app reads "exp" as a 64-bit
+ * number (C# long / Kotlin Long), and the offline activation code stores the end as 16-bit days since 2020
+ * (up to mid-2199), so this date fits everywhere. A lifetime device always gets this date, whatever is stored.
+ */
+export const LIFETIME_END = new Date('2150-12-31T23:59:59Z');
+
 export const DEFAULT_TRIAL_DAYS = 30;
 
 const toDate = (value) => (value?.toDate ? value.toDate() : value ? new Date(value) : null);
@@ -133,8 +140,8 @@ export function licenceFor(product, device) {
     hospitalName: device.hospitalName || undefined,
     status: device.status === 'suspended' ? 'suspended' : device.status === 'trial' ? 'trial' : 'active',
     issuedAt: new Date(),
-    expiresAt: toDate(device.endAt),
-    // lifetime licence: apps that know it show "Lifetime" instead of the 2037 end date; others ignore it
+    expiresAt: device.plan === 'lifetime' ? LIFETIME_END : toDate(device.endAt),
+    // lifetime licence: apps that know it show "Lifetime" and never expire it; others see the 2150 end date
     extra: device.plan === 'lifetime' ? { lt: 1 } : undefined,
   };
   return { token: signToken(key, licence), code: makeActivationCode(key, licence), status: licence.status, expiresAt: licence.expiresAt.toISOString() };
