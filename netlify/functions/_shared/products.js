@@ -198,7 +198,7 @@ export const PRODUCTS = {
     github: { ownerEnv: 'DIAGNOSTIC_GITHUB_OWNER', repoEnv: 'DIAGNOSTIC_GITHUB_REPO', tokenEnv: 'DIAGNOSTIC_GITHUB_TOKEN' },
     userAgent: 'diagnostic-update-server',
     /** Sellable add-on modules and their one-byte number inside an add-on code. Never renumber. */
-    modules: { COMMISSION: 1, HR: 2, SMS: 3 },
+    modules: { COMMISSION: 1, HR: 2, SMS: 3, ACCOUNTS: 4 },
     addonPrefix: 'DIAGM1',
     /** PCs a new (trial) center may use at once; changed per center in the dashboard. */
     defaultSeats: 2,

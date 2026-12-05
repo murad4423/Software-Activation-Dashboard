@@ -60,6 +60,7 @@ export const APPS = {
       { key: 'COMMISSION', name: 'Commission' },
       { key: 'HR', name: 'HR & Salary' },
       { key: 'SMS', name: 'SMS' },
+      { key: 'ACCOUNTS', name: 'Accounts & Assets' },
     ],
   },
   // The Android TV app. It is not licensed and never activates — the Hub drives it on the hospital LAN — so this
