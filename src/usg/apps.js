@@ -46,6 +46,22 @@ export const APPS = {
     licenceFileExtension: 'vclicense',
     unit: 'TV',
   },
+  // The LAN diagnostic-center system: one licence per center, on the server PC. Besides the end date it has a number
+  // of PCs (seats) and add-on modules, each with its own end date (Modules box in a center's row).
+  diagnostic: {
+    key: 'diagnostic',
+    mark: 'DIAG',
+    name: 'SmartMed Diagnostic',
+    fullName: 'SmartMed Diagnostic (diagnostic center server)',
+    resetFlag: '(developer reset on the server)',
+    licenceFileExtension: 'diaglicense',
+    unit: 'server',
+    modules: [
+      { key: 'COMMISSION', name: 'Commission' },
+      { key: 'HR', name: 'HR & Salary' },
+      { key: 'SMS', name: 'SMS' },
+    ],
+  },
   // The Android TV app. It is not licensed and never activates — the Hub drives it on the hospital LAN — so this
   // panel shows only Updates and the list of TVs. Its records are created by the TVs' own update checks.
   displayhubtv: {

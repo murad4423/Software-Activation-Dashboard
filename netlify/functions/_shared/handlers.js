@@ -13,7 +13,7 @@
 
 import { requireAdmin } from './adminAuth.js';
 import {
-  cleanComponents, cleanHospital, clientIp, collection, fail, findOrCreateDevice, getSettings, isFingerprint, json,
+  addonCodeFor, cleanComponents, cleanHospital, clientIp, collection, fail, findOrCreateDevice, getSettings, isFingerprint, json,
   LIFETIME_END, licenceFor, logEvent, rateLimit, RATE_LIMITED, readJson, serverTimestamp, timestamp,
 } from './licensing.js';
 import { assetDownloadLocation, cleanUpdatePolicy, listReleases, pickRelease, repoLabel, sameVersion } from './releases.js';
@@ -286,6 +286,12 @@ export const notFoundHandler = () => async () =>
 //            licence {fingerprint}                         -> current token + activation code (to read out on the phone)
 //            deleteDevice {fingerprint}                    -> forget the PC; its next activation starts a NEW trial
 //            approveReset / dismissReset {requestId}
+// Modules (SmartMed Diagnostic only):
+//            setSeats {fingerprint, seats}                 -> how many PCs may be signed in at once
+//            setModule {fingerprint, module, endDate | lifetime: true}
+//            suspendModule {fingerprint, module, suspended}
+//            removeModule {fingerprint, module}
+//            addonCode {fingerprint, module}               -> short signed code for a center without internet
 // Settings:  saveSettings {trialDays}
 // Updates:   releases {fresh?}  setReleased {version}  setPaused {paused}
 
@@ -309,6 +315,10 @@ function addMonths(date, months) {
 }
 
 function adminActions(product) {
+  function requireModules() {
+    if (!product.modules) throw Object.assign(new Error(`${product.name} has no add-on modules or PC seats.`), { statusCode: 400 });
+  }
+
   async function deviceRef(fingerprint) {
     if (!isFingerprint(fingerprint)) throw Object.assign(new Error('Invalid PC fingerprint.'), { statusCode: 400 });
     const ref = collection(product, 'Devices').doc(fingerprint.toLowerCase());
@@ -472,6 +482,59 @@ function adminActions(product) {
       if (!(await reqRef.get()).exists) return bad('Request not found.', 404);
       await reqRef.update({ status: 'dismissed', decidedAt: serverTimestamp(), decidedBy: admin.email });
       return ok();
+    },
+
+    async setSeats(body, admin) {
+      requireModules();
+      const seats = Number(body.seats);
+      if (!Number.isInteger(seats) || seats < 1 || seats > 500) return bad('PCs must be a whole number from 1 to 500.');
+      const { ref, device } = await deviceRef(body.fingerprint);
+      await ref.update({ maxSeats: seats, updatedAt: serverTimestamp() });
+      await logEvent(product, 'seats-set', device.fingerprint, { from: device.maxSeats ?? null, to: seats, by: admin.email, hospitalName: device.hospitalName || '' });
+      return ok({ seats });
+    },
+
+    async setModule(body, admin) {
+      requireModules();
+      const module = String(body.module || '');
+      if (!product.modules[module]) return bad('Unknown module.');
+      let endAt = null;
+      if (body.lifetime !== true) {
+        endAt = new Date(body.endDate);
+        if (Number.isNaN(endAt.getTime())) return bad('Pick the module end date, or lifetime.');
+      }
+      const { ref, device } = await deviceRef(body.fingerprint);
+      const current = device.modules?.[module] || {};
+      await ref.update({ [`modules.${module}`]: { endAt: endAt ? timestamp(endAt) : null, suspended: current.suspended === true, since: current.since || timestamp(new Date()) }, updatedAt: serverTimestamp() });
+      await logEvent(product, 'module-set', device.fingerprint, { module, to: endAt ? endAt.toISOString() : 'lifetime', amount: String(body.amount || '').slice(0, 30), note: String(body.note || '').slice(0, 300), by: admin.email, hospitalName: device.hospitalName || '' });
+      return ok();
+    },
+
+    async suspendModule(body, admin) {
+      requireModules();
+      const module = String(body.module || '');
+      const { ref, device } = await deviceRef(body.fingerprint);
+      if (!device.modules?.[module]) return bad('This center does not have that module.');
+      await ref.update({ [`modules.${module}.suspended`]: body.suspended === true, updatedAt: serverTimestamp() });
+      await logEvent(product, body.suspended === true ? 'module-suspended' : 'module-unsuspended', device.fingerprint, { module, by: admin.email, hospitalName: device.hospitalName || '' });
+      return ok();
+    },
+
+    async removeModule(body, admin) {
+      requireModules();
+      const module = String(body.module || '');
+      const { ref, device } = await deviceRef(body.fingerprint);
+      const modules = { ...(device.modules || {}) };
+      delete modules[module];
+      await ref.update({ modules, updatedAt: serverTimestamp() });
+      await logEvent(product, 'module-removed', device.fingerprint, { module, by: admin.email, hospitalName: device.hospitalName || '' });
+      return ok();
+    },
+
+    async addonCode(body) {
+      requireModules();
+      const { device } = await deviceRef(body.fingerprint);
+      return ok({ code: addonCodeFor(product, device, String(body.module || '')) });
     },
 
     async saveSettings(body, admin) {

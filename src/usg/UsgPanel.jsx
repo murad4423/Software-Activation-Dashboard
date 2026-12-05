@@ -75,6 +75,61 @@ function exportCsv(rows, app) {
   URL.revokeObjectURL(url);
 }
 
+// ----- SmartMed Diagnostic: PCs (seats) and add-on modules of one center -----
+
+function ModulesBox({ device, run, busy, setInfo }) {
+  const app = useApp();
+  const [seats, setSeats] = useState(String(device.maxSeats || ''));
+  const [ends, setEnds] = useState({});
+  const [codes, setCodes] = useState({});
+  useEffect(() => setSeats(String(device.maxSeats || '')), [device.maxSeats]);
+  const mods = device.modules || {};
+  const later = (msg) => setInfo(`${msg} The server picks it up at its next sync (every 12 hours when online), or give the add-on code.`);
+
+  return (
+    <div className="usg-action-group">
+      <span className="field-label">PCs and add-on modules</span>
+      <div className="card-actions">
+        <span className="small">PCs signed in at once</span>
+        <input className="usg-narrow" type="number" min="1" max="500" value={seats} onChange={(e) => setSeats(e.target.value)} />
+        <button className="secondary" disabled={!!busy || !(Number(seats) >= 1) || Number(seats) === device.maxSeats} onClick={() => run('seats', 'setSeats', { seats: Number(seats) }, () => later(`PCs set to ${seats}.`))}>Save PCs</button>
+      </div>
+      <table className="usg-table small">
+        <thead><tr><th>Module</th><th>Status</th><th>Set end</th><th /></tr></thead>
+        <tbody>
+          {app.modules.map((m) => {
+            const cur = mods[m.key];
+            const end = toDate(cur?.endAt);
+            const state = !cur ? 'not given' : cur.suspended ? 'suspended' : end ? (end < new Date() ? `ended ${fmtDate(end)}` : `until ${fmtDate(end)}`) : 'lifetime';
+            return (
+              <tr key={m.key}>
+                <td><strong>{m.name}</strong></td>
+                <td>{state}</td>
+                <td>
+                  <input className="usg-mid" type="date" value={ends[m.key] ?? (end ? end.toISOString().slice(0, 10) : '')} onChange={(e) => setEnds({ ...ends, [m.key]: e.target.value })} />
+                  <button className="secondary" disabled={!!busy || !ends[m.key]} onClick={() => run(`mod-${m.key}`, 'setModule', { module: m.key, endDate: `${ends[m.key]}T23:59:59Z` }, () => later(`${m.name} until ${ends[m.key]}.`))}>Save date</button>
+                  <button className="secondary" disabled={!!busy} onClick={() => window.confirm(`Give ${m.name} for life?`) && run(`mod-${m.key}`, 'setModule', { module: m.key, lifetime: true }, () => later(`${m.name} for life.`))}>Lifetime</button>
+                </td>
+                <td>
+                  {cur && (
+                    <>
+                      <button className="secondary" disabled={!!busy} onClick={() => run(`susp-${m.key}`, 'suspendModule', { module: m.key, suspended: !cur.suspended }, () => later(cur.suspended ? `${m.name} unsuspended.` : `${m.name} suspended (data stays, read-only).`))}>{cur.suspended ? 'Unsuspend' : 'Suspend'}</button>
+                      <button className="secondary" disabled={!!busy} onClick={() => run(`code-${m.key}`, 'addonCode', { module: m.key }, (r) => setCodes({ ...codes, [m.key]: r.code }))}>Add-on code</button>
+                      <button className="danger" disabled={!!busy} onClick={() => window.confirm(`Remove ${m.name} from this center? Its data stays on the server, read-only.`) && run(`rm-${m.key}`, 'removeModule', { module: m.key }, () => later(`${m.name} removed.`))}>Remove</button>
+                      {codes[m.key] && <CopyChip value={codes[m.key]} />}
+                    </>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <span className="muted small">A module bought by a center without internet: send the add-on code; they paste it in Settings → Licence. A removed or expired module keeps its data read-only.</span>
+    </div>
+  );
+}
+
 // ----- one device: actions + history -----
 
 function DeviceActions({ device }) {
@@ -210,6 +265,8 @@ function DeviceActions({ device }) {
           </div>
         </div>
       </div>
+
+      {app.modules && <ModulesBox device={device} run={run} busy={busy} setInfo={setInfo} />}
 
       <div className="usg-action-group">
         <span className="field-label">Licence for this PC (to read out on the phone)</span>

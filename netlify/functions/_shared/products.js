@@ -167,6 +167,42 @@ export const PRODUCTS = {
     github: { ownerEnv: 'VISIONCHART_GITHUB_OWNER', repoEnv: 'VISIONCHART_GITHUB_REPO', tokenEnv: 'VISIONCHART_GITHUB_TOKEN' },
     userAgent: 'visionchart-update-server',
   },
+  diagnostic: {
+    id: 'diagnostic',
+    name: 'SmartMed Diagnostic',
+    /**
+     * The LAN diagnostic-center system. The licence belongs to the SERVER PC (one per center) and carries two more
+     * claims than the other apps: "seats" (how many PCs may be signed in at once) and "mods" (the add-on modules the
+     * center bought, each with its own end date; 0 = lifetime). CORE is part of the base licence and is not listed.
+     * Offline, a module can also be given with a short signed add-on code (addonPrefix). Contract:
+     * docs/LICENSE_SERVER_API.md in the SmartMed Diagnostic repository.
+     */
+    issuer: 'diagnostic-license',
+    codePrefix: 'DIAG1',
+    // Firestore: diagnosticDevices, diagnosticEvents, diagnosticConfig, diagnosticResetRequests, diagnosticDeletedDevices.
+    collectionPrefix: 'diagnostic',
+    rateLimitPrefix: 'diagnostic:',
+    licenceKeyEnv: 'DIAGNOSTIC_LICENSE_PRIVATE_KEY',
+    licenceKeyHelp: 'Put the full text of license-private-key.pem (Related File\\Licence Key\\DIAGNOSTIC-License-Keys) into DIAGNOSTIC_LICENSE_PRIVATE_KEY, then redeploy.',
+    /** Same as LicenseKeys.LicencePublicKeySpki in the SmartMed Diagnostic server (keys made 2026-11-27 — DIAGNOSTIC-License-Keys). */
+    licencePublicKey:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMp2B/NXWDEMix5wG2hkPa3cU7wOTLRl7zdnMmeUWqyf4GuTbDy6aWbvVH3k7MVWBl4k6AvRbU5dGPD8sQ6HXrg==',
+    /** Same as LicenseKeys.UpdatePublicKeySpki in the SmartMed Diagnostic server. */
+    updatePublicKey:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3hadjxDqQauy9+nOMN7xs0h4jWR4Z4zpr7AFpZ7ipHOUrozI69o2wHVppD82nJxh+BrAl5R4iXcyzEGthvhSGQ==',
+    updateMessagePrefix: 'DIAGUPD1',
+    updateManifestFormat: 'diagnostic-update-1',
+    // SmartMedDiagnostic-Server-<version>.zip + .zip.sig on each release.
+    packageExtension: '.zip',
+    signTool: 'tools/sign-update.mjs',
+    github: { ownerEnv: 'DIAGNOSTIC_GITHUB_OWNER', repoEnv: 'DIAGNOSTIC_GITHUB_REPO', tokenEnv: 'DIAGNOSTIC_GITHUB_TOKEN' },
+    userAgent: 'diagnostic-update-server',
+    /** Sellable add-on modules and their one-byte number inside an add-on code. Never renumber. */
+    modules: { COMMISSION: 1, HR: 2, SMS: 3 },
+    addonPrefix: 'DIAGM1',
+    /** PCs a new (trial) center may use at once; changed per center in the dashboard. */
+    defaultSeats: 2,
+  },
 };
 
 /** Firestore collection of a product, e.g. collection(PRODUCTS.smrg, 'Devices') -> "smrgDevices". */

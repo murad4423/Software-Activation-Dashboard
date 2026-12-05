@@ -7,7 +7,7 @@ import { closeDevice, useRoute } from './usg/route.js';
 
 // All the desktop apps (SMRG, USG Reporting, X-ray and the Display Hub) use the same licence system; the switch picks
 // the one shown. The TV app is on the end: same update system, no licence (apps.js -> updatesOnly).
-const PRODUCTS = [APPS.smrg, APPS.usg, APPS.xray, APPS.displayhub, APPS.visionchart, APPS.displayhubtv];
+const PRODUCTS = [APPS.smrg, APPS.usg, APPS.xray, APPS.displayhub, APPS.visionchart, APPS.diagnostic, APPS.displayhubtv];
 
 function readProduct() {
   try {

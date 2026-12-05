@@ -76,7 +76,8 @@ export function signToken(privateKey, { issuer, fingerprint, hospitalId, hospita
       hn: hospitalName ?? undefined,
       iat: Math.floor(issuedAt.getTime() / 1000),
       exp: Math.floor(expiresAt.getTime() / 1000),
-      // extra claims (lifetime: lt); undefined for normal licences, so their tokens stay exactly as before
+      // product-specific claims (SmartMed Diagnostic: seats, mods); undefined for every other app, so their
+      // tokens stay exactly what they were
       ...(extra || {}),
     })
   );
@@ -141,10 +142,60 @@ export function licenceFor(product, device) {
     status: device.status === 'suspended' ? 'suspended' : device.status === 'trial' ? 'trial' : 'active',
     issuedAt: new Date(),
     expiresAt: device.plan === 'lifetime' ? LIFETIME_END : toDate(device.endAt),
-    // lifetime licence: apps that know it show "Lifetime" and never expire it; others see the 2150 end date
-    extra: device.plan === 'lifetime' ? { lt: 1 } : undefined,
+    extra: {
+      ...(product.modules ? { seats: seatsOf(product, device), mods: modulesClaim(product, device) } : {}),
+      // lifetime licence: apps that know it show "Lifetime" and never expire it; others see the 2150 end date
+      ...(device.plan === 'lifetime' ? { lt: 1 } : {}),
+    },
   };
   return { token: signToken(key, licence), code: makeActivationCode(key, licence), status: licence.status, expiresAt: licence.expiresAt.toISOString() };
+}
+
+// ----- SmartMed Diagnostic: seats and add-on modules -----
+
+export const seatsOf = (product, device) => {
+  const n = Number(device.maxSeats);
+  return Number.isInteger(n) && n > 0 ? n : product.defaultSeats || 1;
+};
+
+/** {"HR": <end, unix seconds>, "COMMISSION": 0 (lifetime)}; suspended modules are left out. */
+export function modulesClaim(product, device) {
+  const mods = {};
+  for (const [key, m] of Object.entries(device.modules || {})) {
+    if (!product.modules?.[key] || !m || m.suspended) continue;
+    const end = toDate(m.endAt);
+    mods[key] = end ? Math.floor(end.getTime() / 1000) : 0;
+  }
+  return mods;
+}
+
+/**
+ * A short signed code that gives one module to one server without internet:
+ * "<prefix>-" + base32 of [version 1, module number, end day (days since 2020-01-01, 0 = lifetime), hospital id] + ES256
+ * signature over "<prefix>|<fingerprint>|" + those 8 bytes. The server checks it with the licence public key.
+ */
+export function makeAddonCode(privateKey, { prefix, fingerprint, moduleNumber, endAt, hospitalId }) {
+  const fields = Buffer.alloc(8);
+  fields[0] = 1;
+  fields[1] = moduleNumber;
+  fields.writeUInt16BE(endAt ? Math.floor((endAt.getTime() - DAY_ZERO) / 86400000) : 0, 2);
+  fields.writeUInt32BE(Number(hospitalId) >>> 0, 4);
+  const signed = Buffer.concat([Buffer.from(`${prefix}|${fingerprint.toLowerCase()}|`, 'utf8'), fields]);
+  const signature = sign('sha256', signed, { key: createPrivateKey(privateKey), dsaEncoding: 'ieee-p1363' });
+  return `${prefix}-` + base32(Buffer.concat([fields, signature])).match(/.{1,5}/g).join('-');
+}
+
+export function addonCodeFor(product, device, moduleKey) {
+  const m = device.modules?.[moduleKey];
+  if (!product.modules?.[moduleKey]) throw Object.assign(new Error(`Unknown module ${moduleKey}.`), { statusCode: 400 });
+  if (!m) throw Object.assign(new Error(`${moduleKey} is not given to this center. Add it first.`), { statusCode: 400 });
+  return makeAddonCode(privateKeyPem(product), {
+    prefix: product.addonPrefix,
+    fingerprint: device.fingerprint,
+    moduleNumber: product.modules[moduleKey],
+    endAt: toDate(m.endAt),
+    hospitalId: device.hospitalId,
+  });
 }
 
 export function db() {
@@ -241,6 +292,7 @@ export async function findOrCreateDevice(product, { fingerprint, hospital, compo
       endAt: timestamp(endAt),
       activatedVia: via,
       testDevice: false,
+      ...(product.modules ? { maxSeats: product.defaultSeats || 1, modules: {} } : {}),
       note: '',
       lastIp: ip || null,
       createdAt: serverTimestamp(),

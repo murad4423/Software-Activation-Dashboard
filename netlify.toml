@@ -230,6 +230,47 @@
   to = "/.netlify/functions/visionchart-not-found"
   status = 404
 
+# ---------------------------------------------------------------------------
+# SmartMed Diagnostic (LAN server) - everything under /diagnostic/. Licensed like the desktop apps, plus seats and add-on modules.
+# Contract: docs/LICENSE_SERVER_API.md in the SmartMed Diagnostic repository.
+# The public /diagnostic/activate page (QR code on the server -> phone) is served by the SPA fallback below.
+# ---------------------------------------------------------------------------
+[[redirects]]
+  from = "/diagnostic/api/activate"
+  to = "/.netlify/functions/diagnostic-activate"
+  status = 200
+
+[[redirects]]
+  from = "/diagnostic/api/sync"
+  to = "/.netlify/functions/diagnostic-sync"
+  status = 200
+
+[[redirects]]
+  from = "/diagnostic/api/dev-reset-request"
+  to = "/.netlify/functions/diagnostic-dev-reset-request"
+  status = 200
+
+[[redirects]]
+  from = "/diagnostic/api/offline-activate"
+  to = "/.netlify/functions/diagnostic-offline-activate"
+  status = 200
+
+[[redirects]]
+  from = "/diagnostic/api/update"
+  to = "/.netlify/functions/diagnostic-update"
+  status = 200
+
+[[redirects]]
+  from = "/diagnostic/api/update/download"
+  to = "/.netlify/functions/diagnostic-update-download"
+  status = 200
+
+# Anything else under /diagnostic/api/ is a JSON 404, never the dashboard's HTML.
+[[redirects]]
+  from = "/diagnostic/api/*"
+  to = "/.netlify/functions/diagnostic-not-found"
+  status = 404
+
 # SPA fallback for the React dashboard (client-side routing)
 [[redirects]]
   from = "/*"
