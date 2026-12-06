@@ -271,6 +271,47 @@
   to = "/.netlify/functions/diagnostic-not-found"
   status = 404
 
+# ---------------------------------------------------------------------------
+# SmartMed Central (image and worklist server) - everything under /central/. Licensed like SmartMed Diagnostic (seats, no modules yet).
+# Contract: the same as SmartMed Diagnostic (docs/LICENSE_SERVER_API.md there).
+# The public /central/activate page (QR code on the server -> phone) is served by the SPA fallback below.
+# ---------------------------------------------------------------------------
+[[redirects]]
+  from = "/central/api/activate"
+  to = "/.netlify/functions/central-activate"
+  status = 200
+
+[[redirects]]
+  from = "/central/api/sync"
+  to = "/.netlify/functions/central-sync"
+  status = 200
+
+[[redirects]]
+  from = "/central/api/dev-reset-request"
+  to = "/.netlify/functions/central-dev-reset-request"
+  status = 200
+
+[[redirects]]
+  from = "/central/api/offline-activate"
+  to = "/.netlify/functions/central-offline-activate"
+  status = 200
+
+[[redirects]]
+  from = "/central/api/update"
+  to = "/.netlify/functions/central-update"
+  status = 200
+
+[[redirects]]
+  from = "/central/api/update/download"
+  to = "/.netlify/functions/central-update-download"
+  status = 200
+
+# Anything else under /central/api/ is a JSON 404, never the dashboard's HTML.
+[[redirects]]
+  from = "/central/api/*"
+  to = "/.netlify/functions/central-not-found"
+  status = 404
+
 # SPA fallback for the React dashboard (client-side routing)
 [[redirects]]
   from = "/*"

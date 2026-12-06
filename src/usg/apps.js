@@ -63,6 +63,18 @@ export const APPS = {
       { key: 'ACCOUNTS', name: 'Accounts & Assets' },
     ],
   },
+  // The central image / worklist server for big centers: one licence per center, on the server PC, with a number of
+  // client PCs (seats). No add-on modules yet (the empty list shows the PCs box only).
+  central: {
+    key: 'central',
+    mark: 'CENT',
+    name: 'SmartMed Central',
+    fullName: 'SmartMed Central (image and worklist server)',
+    resetFlag: '(developer reset on the server)',
+    licenceFileExtension: 'centrallicense',
+    unit: 'server',
+    modules: [],
+  },
   // The Android TV app. It is not licensed and never activates — the Hub drives it on the hospital LAN — so this
   // panel shows only Updates and the list of TVs. Its records are created by the TVs' own update checks.
   displayhubtv: {

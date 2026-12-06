@@ -203,6 +203,40 @@ export const PRODUCTS = {
     /** PCs a new (trial) center may use at once; changed per center in the dashboard. */
     defaultSeats: 2,
   },
+  central: {
+    id: 'central',
+    name: 'SmartMed Central',
+    /**
+     * The central image / worklist server for big centers (many machines, many reporting PCs). The licence belongs to
+     * the SERVER PC (one per center). "seats" = how many Sono / X-Ray client PCs may use it at once. No add-on modules
+     * yet (modules is empty: it only switches on the seats claim and the PCs box). Contract: same as SmartMed
+     * Diagnostic (docs/LICENSE_SERVER_API.md there), under /central/api/.
+     */
+    issuer: 'central-license',
+    codePrefix: 'CENTRAL1',
+    // Firestore: centralDevices, centralEvents, centralConfig, centralResetRequests, centralDeletedDevices.
+    collectionPrefix: 'central',
+    rateLimitPrefix: 'central:',
+    licenceKeyEnv: 'CENTRAL_LICENSE_PRIVATE_KEY',
+    licenceKeyHelp: 'Put the full text of license-private-key.pem (Related File\Licence Key\CENTRAL-License-Keys) into CENTRAL_LICENSE_PRIVATE_KEY, then redeploy.',
+    /** Same as LicenseKeys.LicencePublicKeySpki in the SmartMed Central server (keys made 2026-12-06 — CENTRAL-License-Keys). */
+    licencePublicKey:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOid/rIT3RQgDz2C+VZgTxuitYAt00e385ZWt2ZjnqS/ClG2wqacWVhgUrIylznxQcnidLhzuuD6tFPd43BuJGg==',
+    /** Same as LicenseKeys.UpdatePublicKeySpki in the SmartMed Central server. */
+    updatePublicKey:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQWaB04+Xtsbbml8jIztbCPe4dDpf2KSQlBP9hlQk18S8r7qG/m69VEWhte5Nu+Sjol7XvBeXJ4mm6xY6obxVjg==',
+    updateMessagePrefix: 'CENTUPD1',
+    updateManifestFormat: 'central-update-1',
+    // SmartMedCentral-Setup-<version>.exe + .sig on each release (the installer is the upgrade).
+    packageExtension: '.exe',
+    signTool: 'tools/sign-update.mjs',
+    github: { ownerEnv: 'CENTRAL_GITHUB_OWNER', repoEnv: 'CENTRAL_GITHUB_REPO', tokenEnv: 'CENTRAL_GITHUB_TOKEN' },
+    userAgent: 'central-update-server',
+    modules: {},
+    addonPrefix: 'CENTM1',
+    /** Client PCs a new (trial) center may use at once; changed per center in the dashboard. */
+    defaultSeats: 5,
+  },
 };
 
 /** Firestore collection of a product, e.g. collection(PRODUCTS.smrg, 'Devices') -> "smrgDevices". */
