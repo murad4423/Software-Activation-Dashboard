@@ -75,6 +75,20 @@ export const APPS = {
     unit: 'server',
     modules: [],
   },
+  // SmartMed Room Monitor: ESP32 room sensors (temperature, humidity, power) with alarms. One licence per site, on the
+  // monitor PC; "seats" = how many room devices it may have. No add-on modules yet.
+  monitor: {
+    key: 'monitor',
+    mark: 'MON',
+    name: 'SmartMed Room Monitor',
+    fullName: 'SmartMed Room Monitor (room sensors and alarms)',
+    resetFlag: '(developer reset on the monitor PC)',
+    licenceFileExtension: 'monitorlicense',
+    unit: 'server',
+    seatsLabel: 'Devices',
+    seatsHint: 'Room devices allowed',
+    modules: [],
+  },
   // The Android TV app. It is not licensed and never activates — the Hub drives it on the hospital LAN — so this
   // panel shows only Updates and the list of TVs. Its records are created by the TVs' own update checks.
   displayhubtv: {

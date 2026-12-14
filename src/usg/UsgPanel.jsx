@@ -85,14 +85,17 @@ function ModulesBox({ device, run, busy, setInfo }) {
   useEffect(() => setSeats(String(device.maxSeats || '')), [device.maxSeats]);
   const mods = device.modules || {};
   const later = (msg) => setInfo(`${msg} The server picks it up at its next sync (every 12 hours when online), or give the add-on code.`);
+  // what one "seat" is for this product: client PCs (Diagnostic, Central) or room devices (Room Monitor)
+  const seatsName = app.seatsLabel || 'PCs';
+  const seatsHint = app.seatsHint || 'PCs signed in at once';
 
   return (
     <div className="usg-action-group">
-      <span className="field-label">PCs and add-on modules</span>
+      <span className="field-label">{seatsName} and add-on modules</span>
       <div className="card-actions">
-        <span className="small">PCs signed in at once</span>
+        <span className="small">{seatsHint}</span>
         <input className="usg-narrow" type="number" min="1" max="500" value={seats} onChange={(e) => setSeats(e.target.value)} />
-        <button className="secondary" disabled={!!busy || !(Number(seats) >= 1) || Number(seats) === device.maxSeats} onClick={() => run('seats', 'setSeats', { seats: Number(seats) }, () => later(`PCs set to ${seats}.`))}>Save PCs</button>
+        <button className="secondary" disabled={!!busy || !(Number(seats) >= 1) || Number(seats) === device.maxSeats} onClick={() => run('seats', 'setSeats', { seats: Number(seats) }, () => later(`${seatsName} set to ${seats}.`))}>Save {seatsName}</button>
       </div>
       <table className="usg-table small">
         <thead><tr><th>Module</th><th>Status</th><th>Set end</th><th /></tr></thead>

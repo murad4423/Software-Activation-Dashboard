@@ -312,6 +312,47 @@
   to = "/.netlify/functions/central-not-found"
   status = 404
 
+# ---------------------------------------------------------------------------
+# SmartMed Room Monitor (room sensors and alarms) - everything under /monitor/. Licensed like SmartMed Central (seats = room devices, no modules yet).
+# Contract: the same as SmartMed Diagnostic (docs/LICENSE_SERVER_API.md there).
+# The public /monitor/activate page (QR code on the server -> phone) is served by the SPA fallback below.
+# ---------------------------------------------------------------------------
+[[redirects]]
+  from = "/monitor/api/activate"
+  to = "/.netlify/functions/monitor-activate"
+  status = 200
+
+[[redirects]]
+  from = "/monitor/api/sync"
+  to = "/.netlify/functions/monitor-sync"
+  status = 200
+
+[[redirects]]
+  from = "/monitor/api/dev-reset-request"
+  to = "/.netlify/functions/monitor-dev-reset-request"
+  status = 200
+
+[[redirects]]
+  from = "/monitor/api/offline-activate"
+  to = "/.netlify/functions/monitor-offline-activate"
+  status = 200
+
+[[redirects]]
+  from = "/monitor/api/update"
+  to = "/.netlify/functions/monitor-update"
+  status = 200
+
+[[redirects]]
+  from = "/monitor/api/update/download"
+  to = "/.netlify/functions/monitor-update-download"
+  status = 200
+
+# Anything else under /monitor/api/ is a JSON 404, never the dashboard's HTML.
+[[redirects]]
+  from = "/monitor/api/*"
+  to = "/.netlify/functions/monitor-not-found"
+  status = 404
+
 # SPA fallback for the React dashboard (client-side routing)
 [[redirects]]
   from = "/*"

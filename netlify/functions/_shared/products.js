@@ -237,6 +237,40 @@ export const PRODUCTS = {
     /** Client PCs a new (trial) center may use at once; changed per center in the dashboard. */
     defaultSeats: 5,
   },
+  monitor: {
+    id: 'monitor',
+    name: 'SmartMed Room Monitor',
+    /**
+     * ESP32 room monitoring (temperature, humidity, voltage/current, machines) with alarms. The licence belongs to the
+     * monitor PC (one per site). "seats" = how many room devices (ESP32 nodes) it may have. No add-on modules yet.
+     * Monitoring and alarms never stop because of the licence; without one only setting changes are refused.
+     * Contract: same as SmartMed Central, under /monitor/api/.
+     */
+    issuer: 'monitor-license',
+    codePrefix: 'MONITOR1',
+    // Firestore: monitorDevices, monitorEvents, monitorConfig, monitorResetRequests, monitorDeletedDevices.
+    collectionPrefix: 'monitor',
+    rateLimitPrefix: 'monitor:',
+    licenceKeyEnv: 'MONITOR_LICENSE_PRIVATE_KEY',
+    licenceKeyHelp: 'Put the full text of license-private-key.pem (Related File\\Licence Key\\MONITOR-License-Keys) into MONITOR_LICENSE_PRIVATE_KEY, then redeploy.',
+    /** Same as LicenseKeys.LicencePublicKeySpki in the Room Monitor server (keys made 2026-12-14 — MONITOR-License-Keys). */
+    licencePublicKey:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwbfxcZqDvSu/dG0GiS7kN/uGzCa6da5PkfPXsdM61OTKtkKMprZUIANy/ztAa+JC9v2ZjLQSxH/w6Bg/M69N9A==',
+    /** Same as LicenseKeys.UpdatePublicKeySpki in the Room Monitor server. */
+    updatePublicKey:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXB1apwsnLa6cNA0M5/y8IYUyFkP1hWLDrwOlCT/U1N7uD8SnQn7PBYboBgvWxlVEga+IkWmbI/gyGGdxf9JD+A==',
+    updateMessagePrefix: 'MONUPD1',
+    updateManifestFormat: 'monitor-update-1',
+    // SmartMedMonitor-Setup-<version>.exe + .sig on each release (the installer is the upgrade).
+    packageExtension: '.exe',
+    signTool: 'tools/sign-update.mjs',
+    github: { ownerEnv: 'MONITOR_GITHUB_OWNER', repoEnv: 'MONITOR_GITHUB_REPO', tokenEnv: 'MONITOR_GITHUB_TOKEN' },
+    userAgent: 'monitor-update-server',
+    modules: {},
+    addonPrefix: 'MONM1',
+    /** Room devices a new (trial) site may have; changed per site in the dashboard. */
+    defaultSeats: 5,
+  },
 };
 
 /** Firestore collection of a product, e.g. collection(PRODUCTS.smrg, 'Devices') -> "smrgDevices". */
