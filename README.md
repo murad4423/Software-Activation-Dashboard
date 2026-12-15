@@ -74,6 +74,15 @@ updates-only product (`products.js` → `updatesOnly: true`): only `/displayhubt
 dashboard panel shows only **Updates** and **TVs**. A TV's record is created by its own first update check, which
 is what makes it appear in **TVs** so it can be marked *Test TV*.
 
+## Phone
+
+Below 720 px the dashboard switches to a phone layout (cards instead of tables, scrolling product and tab rows); the
+PC layout is unchanged. The **SmartMed License Admin** Android app (private repo `APK-SmartMed-Activation-Dashboard`)
+shows this site in a WebView; inside it `window.SmartMedAdmin` (src/phone.js) saves the CSV export and copies codes.
+
+Check the layout without the real login: `npx vite --config vite.mock.config.js` (port 5175) — a fake signed-in admin
+with sample rows (devmock/). Add `?signedout` for the login page. Never part of `npm run build`.
+
 ## Deploy
 
 Pushing to `main` deploys to production (Netlify builds `npm run build` and the functions). If a deploy breaks the

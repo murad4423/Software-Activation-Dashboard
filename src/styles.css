@@ -222,3 +222,90 @@ button.danger { background: var(--danger); }
 .device-page-card .detail-panel { margin: 0; }
 .usg-version-picks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 8px 0 4px; }
 .table-row-clickable .chevron { font-size: 18px; }
+
+/* ----- login brand ----- */
+.login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.login-brand h1 { margin: 0; }
+
+/* ----- phone (SmartMed License Admin app and phone browsers): the PC layout above is unchanged ----- */
+.pc-card {
+  display: flex; flex-direction: column; gap: 6px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 12px; padding: 14px; color: var(--text); text-decoration: none;
+}
+.pc-card:active { border-color: var(--accent); }
+.pc-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.pc-card-name { font-size: 15px; line-height: 1.35; word-break: break-word; }
+.pc-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-top: 6px; font-size: 13px; word-break: break-word; }
+.pc-card-wide { grid-column: 1 / -1; }
+.pc-card-note { background: var(--panel-alt); border-radius: 8px; padding: 6px 10px; color: var(--muted); word-break: break-word; }
+
+@media (max-width: 720px) {
+  body { -webkit-text-size-adjust: 100%; }
+  .dashboard { padding: 12px 12px 28px; }
+
+  /* top bar: brand + Sign out, then the products as one sideways-scrolling row */
+  .topbar { flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+  .topbar .brand { flex: 1; min-width: 0; }
+  .topbar .brand > div { min-width: 0; }
+  .topbar h1 { font-size: 17px; }
+  .topbar .brand .muted { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { display: contents; }
+  .sign-out { order: 2; padding: 7px 12px; font-size: 13px; }
+  .product-switch {
+    order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .product-switch::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
+  .product-switch button { flex: 0 0 auto; padding: 8px 14px; }
+
+  /* tabs: one sideways-scrolling row */
+  .tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; margin-bottom: 14px; gap: 2px; }
+  .tabs button { flex: 0 0 auto; white-space: nowrap; padding: 10px 10px; font-size: 14px; }
+
+  .section-head { flex-wrap: wrap; }
+  .section-head > div { flex: 1 1 100%; }
+  .section-head h2 { font-size: 16px; line-height: 1.35; }
+  .stat-card { padding: 10px 12px; }
+  .stat-card .stat-value { font-size: 20px; }
+  .usg-stat-3 { grid-template-columns: repeat(3, 1fr); }
+  .usg-stat-3 .stat-value { font-size: 16px; word-break: break-word; }
+
+  /* forms: full width, 16 px text (no zoom on focus) */
+  input, textarea, select { font-size: 16px; }
+  .toolbar select { flex: 1 1 45%; }
+  .search-input { min-width: 0; flex: 1 1 100%; }
+  .card-actions { gap: 8px; }
+  .card-actions input, .card-actions input.usg-narrow, .card-actions input.usg-mid, .card-actions input.usg-wide,
+  .card-actions textarea, .card-actions select { width: 100%; min-width: 0; flex: 1 1 100%; }
+  .card-actions button { flex: 1 1 auto; }
+  .card-actions .usg-check { flex: 1 1 100%; padding: 6px 0; }
+  .card-actions .usg-check input, .usg-version-picks .usg-check input { width: auto; flex: none; }
+  .stat-grid > .stat-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .usg-stat-3 > .stat-card:last-child:nth-child(odd) { grid-column: auto; }
+  .usg-actions { padding: 4px 2px 12px; }
+  .detail-panel { padding: 14px; gap: 12px; }
+  .device-page-card { padding: 12px; }
+  .detail-item { word-break: break-word; }
+  .usg-history { max-height: none; }
+  .idchip { max-width: 100%; }
+  .idchip code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* tables shown as one card per row (data-label names each value) */
+  .stack-wrap { border: none; overflow: visible; }
+  .stack-table, .stack-table tbody, .stack-table tr, .stack-table td { display: block; width: 100%; }
+  .stack-table thead { display: none; }
+  .stack-table { background: transparent; }
+  .stack-table tr {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px;
+  }
+  .stack-table td { border: none; padding: 3px 0; word-break: break-word; }
+  .stack-table td[data-label]::before {
+    content: attr(data-label); display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .stack-table td.stack-title { font-size: 15px; padding-bottom: 6px; }
+  .stack-table td.stack-when { color: var(--muted); }
+  .stack-table td.stack-action { padding-top: 10px; }
+  .stack-table td.stack-action > button { width: 100%; }
+  .stack-table td.empty-state { text-align: center; }
+  .usg-table.stack-table td input { margin-bottom: 6px; }
+}
+.usg-history a { color: var(--accent); }

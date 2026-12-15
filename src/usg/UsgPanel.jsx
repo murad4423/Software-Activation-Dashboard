@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { appAdmin } from '../api';
 import { AppContext, useApp } from './apps.js';
 import { EVENT_TEXT, daysLeft, fmtDate, pcDisplayId, toDate, usgStatus } from './usgFormat.js';
 import { closeDevice, deviceHref, openDevice, useRoute } from './route.js';
+import { copyText, saveFile, useMobile } from '../phone.js';
 
 // Licences, updates and settings of one desktop app (USG or SMRG, see apps.js). Reads Firestore directly (admin-only
 // rules), changes everything through the app's <key>-admin function. Collections: <key>Devices, <key>ResetRequests,
@@ -36,11 +37,15 @@ function StatusBadge({ status }) {
 }
 
 function CopyChip({ value, label }) {
+  const [copied, setCopied] = useState(false);
   if (!value) return <span className="muted">—</span>;
   return (
-    <button type="button" className="idchip" title={`Copy ${value}`} onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(String(value)); }}>
+    <button type="button" className="idchip" title={`Copy ${value}`} onClick={async (e) => {
+      e.stopPropagation();
+      if (await copyText(value)) { setCopied(true); setTimeout(() => setCopied(false), 1500); }
+    }}>
       <code>{label || value}</code>
-      <span className="idchip-copy">copy</span>
+      <span className="idchip-copy">{copied ? 'copied ✓' : 'copy'}</span>
     </button>
   );
 }
@@ -67,10 +72,12 @@ function exportCsv(rows, app) {
   ];
   const escape = (v) => (v === undefined || v === null ? '' : `"${String(v).replace(/"/g, '""')}"`);
   const csv = [columns.map((c) => c[0]).join(','), ...rows.map((r) => columns.map((c) => escape(c[1](r))).join(','))].join('\n');
+  const name = `${app.key}-devices-${new Date().toISOString().slice(0, 10)}.csv`;
+  if (saveFile(name, 'text/csv', '\ufeff' + csv)) return; // the phone app saves it to Downloads
   const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${app.key}-devices-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = name;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -97,7 +104,7 @@ function ModulesBox({ device, run, busy, setInfo }) {
         <input className="usg-narrow" type="number" min="1" max="500" value={seats} onChange={(e) => setSeats(e.target.value)} />
         <button className="secondary" disabled={!!busy || !(Number(seats) >= 1) || Number(seats) === device.maxSeats} onClick={() => run('seats', 'setSeats', { seats: Number(seats) }, () => later(`${seatsName} set to ${seats}.`))}>Save {seatsName}</button>
       </div>
-      <table className="usg-table small">
+      <table className="usg-table small stack-table">
         <thead><tr><th>Module</th><th>Status</th><th>Set end</th><th /></tr></thead>
         <tbody>
           {app.modules.map((m) => {
@@ -106,9 +113,9 @@ function ModulesBox({ device, run, busy, setInfo }) {
             const state = !cur ? 'not given' : cur.suspended ? 'suspended' : end ? (end < new Date() ? `ended ${fmtDate(end)}` : `until ${fmtDate(end)}`) : 'lifetime';
             return (
               <tr key={m.key}>
-                <td><strong>{m.name}</strong></td>
-                <td>{state}</td>
-                <td>
+                <td data-label="Module"><strong>{m.name}</strong></td>
+                <td data-label="Status">{state}</td>
+                <td data-label="Set end">
                   <input className="usg-mid" type="date" value={ends[m.key] ?? (end ? end.toISOString().slice(0, 10) : '')} onChange={(e) => setEnds({ ...ends, [m.key]: e.target.value })} />
                   <button className="secondary" disabled={!!busy || !ends[m.key]} onClick={() => run(`mod-${m.key}`, 'setModule', { module: m.key, endDate: `${ends[m.key]}T23:59:59Z` }, () => later(`${m.name} until ${ends[m.key]}.`))}>Save date</button>
                   <button className="secondary" disabled={!!busy} onClick={() => window.confirm(`Give ${m.name} for life?`) && run(`mod-${m.key}`, 'setModule', { module: m.key, lifetime: true }, () => later(`${m.name} for life.`))}>Lifetime</button>
@@ -502,8 +509,30 @@ function DevicePage({ devices, fp }) {
 
 // ----- tabs -----
 
+function DeviceCard({ d, app }) {
+  const lifetime = d.plan === 'lifetime';
+  return (
+    <a className="pc-card" href={deviceHref(app.key, d.fingerprint)}>
+      <div className="pc-card-top">
+        <strong className="pc-card-name">{d.hospitalName || '—'}</strong>
+        <StatusBadge status={d._status} />
+      </div>
+      <div className="muted small">#{d.hospitalId} · {d.hospital?.city || d.hospital?.address || 'no address'}</div>
+      <div className="pc-card-grid">
+        <div><span className="field-label">Contact</span>{d.hospital?.contactPerson || '—'}<div className="muted small">{d.hospital?.phone || ''}</div></div>
+        <div><span className="field-label">PC</span><code>{pcDisplayId(d.fingerprint)}</code><div className="muted small">{d.machineName || ''}{d.testDevice ? ' · test PC' : ''}</div></div>
+        <div><span className="field-label">Ends</span>{lifetime ? 'Never (lifetime)' : fmtDate(d.endAt)}</div>
+        <div><span className="field-label">Version</span>{d.appVersion || '—'}{d.updatePolicy && d.updatePolicy.mode !== 'default' && <div className="muted small">update: {ruleLabel(d.updatePolicy)}</div>}</div>
+        <div className="pc-card-wide"><span className="field-label">Last online</span>{fmtDate(d.lastSyncAt || d.lastSeenAt, true)}</div>
+      </div>
+      {d.note && <div className="pc-card-note small">{d.note}</div>}
+    </a>
+  );
+}
+
 function DevicesTab({ devices }) {
   const app = useApp();
+  const mobile = useMobile();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortKey, setSortKey] = useState('endAt');
@@ -581,6 +610,12 @@ function DevicesTab({ devices }) {
 
       <p className="muted result-count">{filtered.length} of {enriched.length} shown</p>
 
+      {mobile ? (
+        <div className="card-list">
+          {filtered.map((d) => <DeviceCard key={d.id} d={d} app={app} />)}
+          {filtered.length === 0 && <p className="muted empty-state">{enriched.length === 0 ? `No PC has activated the ${app.name} app yet.` : 'No PCs match your filters.'}</p>}
+        </div>
+      ) : (
       <div className="table-wrap">
         <table className="table">
           <thead>
@@ -636,6 +671,7 @@ function DevicesTab({ devices }) {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }
@@ -788,8 +824,8 @@ function UpdatesTab({ devices }) {
       <h3 className="usg-subhead">Releases on GitHub</h3>
       {!data && !error && <p className="muted">Loading…</p>}
       {data && (
-        <div className="table-wrap">
-          <table className="table">
+        <div className="table-wrap stack-wrap">
+          <table className="table stack-table">
             <thead>
               <tr><th>Version</th><th>Published</th><th>Package</th><th>Signature</th><th></th></tr>
             </thead>
@@ -798,12 +834,12 @@ function UpdatesTab({ devices }) {
                 const isReleased = released && r.version.replace(/^v/i, '') === String(released).replace(/^v/i, '');
                 return (
                   <tr key={r.id}>
-                    <td><strong>{r.version}</strong>{r.prerelease && <span className="badge usg-badge-gap">pre-release</span>}<div className="muted small">{r.name}</div></td>
-                    <td className="small">{fmtDate(r.publishedAt, true)}</td>
-                    <td className="small">{r.zip ? `${r.zip.name} (${(r.zip.size / 1048576).toFixed(1)} MB)` : '—'}</td>
-                    <td>{r.manifest ? <span className="status status-success">Signed ✓</span> : <span className="status status-danger" title={r.problem}>Not usable</span>}
+                    <td className="stack-title"><strong>{r.version}</strong>{r.prerelease && <span className="badge usg-badge-gap">pre-release</span>}<div className="muted small">{r.name}</div></td>
+                    <td className="small" data-label="Published">{fmtDate(r.publishedAt, true)}</td>
+                    <td className="small wrap" data-label="Package">{r.zip ? `${r.zip.name} (${(r.zip.size / 1048576).toFixed(1)} MB)` : '—'}</td>
+                    <td data-label="Signature">{r.manifest ? <span className="status status-success">Signed ✓</span> : <span className="status status-danger" title={r.problem}>Not usable</span>}
                       {!r.manifest && <div className="muted small">{r.problem}</div>}</td>
-                    <td>
+                    <td className="stack-action">
                       {isReleased ? <span className="status status-success">Live for all</span> : (
                         <button disabled={!!busy || !r.manifest || r.prerelease} onClick={() => act(`rel-${r.id}`, 'setReleased', { version: r.version }, `Release ${r.version} to ALL customer ${units}?\n\nTip: try it on a test ${unit} first.`)}>
                           {busy === `rel-${r.id}` ? 'Working…' : 'Release to all'}
@@ -916,22 +952,22 @@ function TvsTab({ devices }) {
         <span className="muted small">{rows.length} of {(devices || []).length} shown</span>
       </div>
 
-      <div className="table-wrap">
-        <table className="table">
+      <div className="table-wrap stack-wrap">
+        <table className="table stack-table">
           <thead>
             <tr><th>TV</th><th>Model</th><th>Version</th><th>Android</th><th>Last check</th><th>Note</th><th></th></tr>
           </thead>
           <tbody>
             {rows.map((d) => (
               <tr key={d.id}>
-                <td><CopyChip value={pcDisplayId(d.fingerprint)} label="copy" />{d.testDevice && <div><span className="badge">Test TV</span></div>}</td>
-                <td className="small">{d.model || '—'}
+                <td className="stack-title"><CopyChip value={pcDisplayId(d.fingerprint)} label={pcDisplayId(d.fingerprint)} />{d.testDevice && <div><span className="badge">Test TV</span></div>}</td>
+                <td className="small" data-label="Model">{d.model || '—'}
                   {d.updatePolicy && d.updatePolicy.mode !== 'default' && <div className="muted small">update: {ruleLabel(d.updatePolicy)}</div>}</td>
-                <td className="small"><strong>{d.appVersion || '—'}</strong>{d.versionCode ? <span className="muted"> ({d.versionCode})</span> : null}</td>
-                <td className="small">{d.androidVersion || '—'}</td>
-                <td className="small">{fmtDate(d.lastUpdateCheckAt, true)}</td>
-                <td className="small">{d.note || '—'}</td>
-                <td>
+                <td className="small" data-label="Version"><strong>{d.appVersion || '—'}</strong>{d.versionCode ? <span className="muted"> ({d.versionCode})</span> : null}</td>
+                <td className="small" data-label="Android">{d.androidVersion || '—'}</td>
+                <td className="small" data-label="Last check">{fmtDate(d.lastUpdateCheckAt, true)}</td>
+                <td className="small" data-label="Note">{d.note || '—'}</td>
+                <td className="stack-action">
                   <div className="card-actions">
                     <button disabled={!!busy} onClick={(e) => openDevice(e, app.key, d.fingerprint)}>Open</button>
                     <button
@@ -988,16 +1024,16 @@ function ActivityTab() {
         </div>
       </div>
       {events === null ? <p className="muted">Loading…</p> : (
-        <div className="table-wrap">
-          <table className="table">
+        <div className="table-wrap stack-wrap">
+          <table className="table stack-table">
             <thead><tr><th>When</th><th>Event</th><th>Hospital / PC</th><th>Details</th></tr></thead>
             <tbody>
               {events.map((e) => (
                 <tr key={e.id}>
-                  <td className="small">{fmtDate(e.at, true)}</td>
-                  <td>{EVENT_TEXT[e.type] || e.type}</td>
-                  <td className="small">{e.hospitalName || ''}{e.fingerprint ? ` ${pcDisplayId(e.fingerprint)}` : ''}</td>
-                  <td className="small">
+                  <td className="small stack-when">{fmtDate(e.at, true)}</td>
+                  <td className="stack-title"><strong>{EVENT_TEXT[e.type] || e.type}</strong></td>
+                  <td className="small" data-label="Hospital / PC">{e.hospitalName || ''}{e.fingerprint ? ` ${pcDisplayId(e.fingerprint)}` : ''}</td>
+                  <td className="small" data-label="Details">
                     {[e.months && `${e.months} month(s)`, e.to && `→ ${fmtDate(e.to)}`, e.rule, e.amount, e.note, e.reason, e.version, e.via, e.trialDays && `${e.trialDays}-day trial`, e.by]
                       .filter(Boolean).join(' · ')}
                   </td>
@@ -1068,6 +1104,11 @@ function PanelBody() {
   const resets = useCollection(app.updatesOnly ? null : `${app.key}ResetRequests`, orderBy('createdAt', 'desc'), limit(100));
   const pendingResets = (resets || []).filter((r) => r.status === 'pending').length;
   const route = useRoute();
+  const tabsRef = useRef(null);
+  // Phone: the tab row scrolls sideways; keep the chosen tab in view.
+  useEffect(() => {
+    tabsRef.current?.querySelector('button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [tab]);
 
   // One device's own page.
   if (route.fp && route.app === app.key) return <DevicePage devices={devices} fp={route.fp} />;
@@ -1075,7 +1116,7 @@ function PanelBody() {
   if (app.updatesOnly) {
     return (
       <>
-        <nav className="tabs">
+        <nav className="tabs" ref={tabsRef}>
           <button className={tab === 'updates' ? 'active' : ''} onClick={() => setTab('updates')}>Updates</button>
           <button className={tab === 'tvs' ? 'active' : ''} onClick={() => setTab('tvs')}>TVs</button>
         </nav>
@@ -1089,7 +1130,7 @@ function PanelBody() {
 
   return (
     <>
-      <nav className="tabs">
+      <nav className="tabs" ref={tabsRef}>
         <button className={tab === 'devices' ? 'active' : ''} onClick={() => setTab('devices')}>Hospitals / PCs</button>
         <button className={tab === 'resets' ? 'active' : ''} onClick={() => setTab('resets')}>
           Reset requests{pendingResets > 0 && <span className="tab-badge">{pendingResets}</span>}

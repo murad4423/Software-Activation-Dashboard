@@ -24,7 +24,13 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={handleSubmit}>
-        <h1>SMRG License Admin</h1>
+        <div className="login-brand">
+          <span className="brand-mark">SM</span>
+          <div>
+            <h1>SmartMed License Admin</h1>
+            <span className="muted small">Licences, activations and updates</span>
+          </div>
+        </div>
         <label>
           Email
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />

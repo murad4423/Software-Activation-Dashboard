@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import { auth } from './firebase';
 import { APPS } from './usg/apps.js';
@@ -24,6 +24,12 @@ export default function Dashboard() {
   // A device page link ("#/<app>/device/<fp>") opens that app, whatever was chosen last.
   const product = route.fp && APPS[route.app] ? route.app : chosen;
   const current = APPS[product];
+  const switchRef = useRef(null);
+
+  // Phone: the product row scrolls sideways; keep the chosen one in view.
+  useEffect(() => {
+    switchRef.current?.querySelector('button.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [product]);
 
   function choose(key) {
     if (route.fp) closeDevice();
@@ -46,14 +52,14 @@ export default function Dashboard() {
           </div>
         </div>
         <div className="topbar-right">
-          <div className="product-switch" role="tablist" aria-label="Software">
+          <div className="product-switch" role="tablist" aria-label="Software" ref={switchRef}>
             {PRODUCTS.map((p) => (
-              <button key={p.key} role="tab" aria-selected={product === p.key} className={product === p.key ? 'active' : ''} onClick={() => choose(p.key)}>
+              <button key={p.key} role="tab" title={p.fullName} aria-selected={product === p.key} className={product === p.key ? 'active' : ''} onClick={() => choose(p.key)}>
                 {p.mark}
               </button>
             ))}
           </div>
-          <button className="secondary" onClick={() => signOut(auth)}>
+          <button className="secondary sign-out" onClick={() => window.confirm('Sign out of the License Admin?') && signOut(auth)}>
             Sign out
           </button>
         </div>
