@@ -20,6 +20,40 @@ export function fmtDate(ts, withTime = false) {
     : { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+/**
+ * A licence end date. Old records end at 23:59:59 UTC (shown as that UTC date, not the next morning in Bangladesh);
+ * new ones end at 23:59:59 local time (endOfDay below). Date only — the hour of an end date means nothing to a user.
+ */
+export function fmtEnd(ts) {
+  const d = toDate(ts);
+  if (!d) return '—';
+  const utcEnd = d.getUTCHours() === 23 && d.getUTCMinutes() === 59;
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', ...(utcEnd ? { timeZone: 'UTC' } : {}) });
+}
+
+/** "2027-04-14" (a date input) -> the end of that day on this device, as an ISO string the server reads. */
+export function endOfDay(yyyyMmDd) {
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  return new Date(y, m - 1, d, 23, 59, 59).toISOString();
+}
+
+/** The value for a date input from a stored end date (the same day fmtEnd shows). */
+export function endInput(ts) {
+  const d = toDate(ts);
+  if (!d) return '';
+  if (d.getUTCHours() === 23 && d.getUTCMinutes() === 59) return d.toISOString().slice(0, 10);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** What one licensed thing is called: "PC", "server", "TV"; plural; and the list tab's name. */
+export function units(app) {
+  const one = app.updatesOnly ? 'TV' : app.unit || 'PC';
+  const many = `${one}s`;
+  const owner = one === 'server' ? 'Centers' : 'Hospitals';
+  return { one, many, list: `${owner} / ${many}` };
+}
+
 export function daysLeft(ts) {
   const d = toDate(ts);
   return d ? Math.ceil((d.getTime() - Date.now()) / 86400000) : null;

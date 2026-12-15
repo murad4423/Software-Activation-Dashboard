@@ -5,3 +5,4 @@ export const getAuth = () => ({ currentUser: signedOut ? null : user });
 export const onAuthStateChanged = (_auth, cb) => { setTimeout(() => cb(signedOut ? null : user), 50); return () => {}; };
 export const signOut = async () => { window.location.search = '?signedout'; };
 export const signInWithEmailAndPassword = async () => { throw new Error('mock'); };
+export const sendPasswordResetEmail = async () => {};

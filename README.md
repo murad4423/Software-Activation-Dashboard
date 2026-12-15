@@ -1,4 +1,4 @@
-# License Admin Dashboard (SMRG + USG Reporting + X-ray + Display Hub)
+# SmartMed License Admin (Activation Dashboard)
 
 Netlify Functions backend + React admin dashboard for the desktop apps that use the same licence system:
 

@@ -23,7 +23,7 @@ function devices(key) {
   return hospitals.map(([name, status, plan, ends, contact, phone, city], i) => ({
     id: `d${i}`, fingerprint: fp(i + 1), hospitalId: 1000 + i, hospitalName: name, status, plan,
     hospital: { contactPerson: contact, phone, email: i === 0 ? 'it.department@populardiagnostic.example.com' : '', address: 'House 16, Road 2, Dhanmondi R/A', city },
-    endAt: ends === null ? null : ts(ends), trialStartAt: ts(-20), trialEndAt: ts(10), createdAt: ts(-40 + i), lastSyncAt: ts(-i * 0.4),
+    endAt: ends === null ? null : ts(ends), trialStartAt: ts(-20), trialEndAt: ts(10), createdAt: ts(i === 1 ? -1 : -40 + i), lastSyncAt: ts(-i * 0.4),
     lastUpdateCheckAt: ts(-1), appVersion: ['2.1.2', '2.1.0', '2.1.2', '1.9.8', '2.1.2', '2.0.5'][i], machineName: `RECEPTION-PC-${i + 1}`,
     testDevice: i === 2, note: i === 0 ? 'Paid by bKash, TrxID 9AB7CD12EF' : '', activatedVia: 'online',
     updatePolicy: i === 1 ? { mode: 'versions', versions: ['2.1.0'] } : undefined,
@@ -61,7 +61,7 @@ export function adminAnswer(key, body) {
       config: { releasedVersion: '2.1.2', paused: false },
       releases: ['2.1.3', '2.1.2', '2.1.0'].map((v, i) => ({
         id: `rel${i}`, version: v, name: `SmartMed ${key} ${v}`, prerelease: i === 0, publishedAt: ts(-i * 9),
-        zip: { name: `SmartMed-${key}-${v}.zip`, size: 104857600 + i * 1000000 }, manifest: i !== 2 ? { ok: true } : null,
+        zip: { name: `SmartMed-${key}-${v}.zip`, size: 104857600 + i * 1000000 }, notes: `Version ${v}\n\n- Faster report list on big centers\n- Worklist names match exactly\n- A long line to see wrapping: the printer settings dialog keeps the paper size per machine and per report type.`, manifest: i !== 2 ? { ok: true } : null,
         problem: i === 2 ? 'No .sig file in this release' : undefined,
       })),
     };

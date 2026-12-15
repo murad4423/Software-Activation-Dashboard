@@ -3,7 +3,11 @@ import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'fireb
 import { db } from '../firebase';
 import { appAdmin } from '../api';
 import { AppContext, useApp } from './apps.js';
-import { EVENT_TEXT, daysLeft, fmtDate, pcDisplayId, toDate, usgStatus } from './usgFormat.js';
+import { EVENT_TEXT, daysLeft, endInput, endOfDay, fmtDate, fmtEnd, pcDisplayId, toDate, units, usgStatus } from './usgFormat.js';
+import { useDialog } from '../ui/Dialog.jsx';
+import Skeleton from '../ui/Skeleton.jsx';
+
+const unitsOf = units;
 import { closeDevice, deviceHref, openDevice, useRoute } from './route.js';
 import { copyText, saveFile, useMobile } from '../phone.js';
 
@@ -14,6 +18,8 @@ import { copyText, saveFile, useMobile } from '../phone.js';
 /** A live collection. A null path means "this app does not have that collection" and yields an empty list. */
 function useCollection(path, ...constraints) {
   const [rows, setRows] = useState(null);
+  // A bigger page (Activity "Load older events") is a new query: the caller passes its size in the key.
+  const key = constraints.length && typeof constraints[constraints.length - 1] === 'string' ? `${path}|${constraints.pop()}` : path;
   useEffect(() => {
     if (!path) {
       setRows([]);
@@ -22,7 +28,7 @@ function useCollection(path, ...constraints) {
     const q = query(collection(db, path), ...constraints);
     return onSnapshot(q, (snap) => setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), () => setRows([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path]);
+  }, [key]);
   return rows;
 }
 
@@ -86,6 +92,7 @@ function exportCsv(rows, app) {
 
 function ModulesBox({ device, run, busy, setInfo }) {
   const app = useApp();
+  const dialog = useDialog();
   const [seats, setSeats] = useState(String(device.maxSeats || ''));
   const [ends, setEnds] = useState({});
   const [codes, setCodes] = useState({});
@@ -110,22 +117,22 @@ function ModulesBox({ device, run, busy, setInfo }) {
           {app.modules.map((m) => {
             const cur = mods[m.key];
             const end = toDate(cur?.endAt);
-            const state = !cur ? 'not given' : cur.suspended ? 'suspended' : end ? (end < new Date() ? `ended ${fmtDate(end)}` : `until ${fmtDate(end)}`) : 'lifetime';
+            const state = !cur ? 'not given' : cur.suspended ? 'suspended' : end ? (end < new Date() ? `ended ${fmtEnd(end)}` : `until ${fmtEnd(end)}`) : 'lifetime';
             return (
               <tr key={m.key}>
                 <td data-label="Module"><strong>{m.name}</strong></td>
                 <td data-label="Status">{state}</td>
                 <td data-label="Set end">
-                  <input className="usg-mid" type="date" value={ends[m.key] ?? (end ? end.toISOString().slice(0, 10) : '')} onChange={(e) => setEnds({ ...ends, [m.key]: e.target.value })} />
-                  <button className="secondary" disabled={!!busy || !ends[m.key]} onClick={() => run(`mod-${m.key}`, 'setModule', { module: m.key, endDate: `${ends[m.key]}T23:59:59Z` }, () => later(`${m.name} until ${ends[m.key]}.`))}>Save date</button>
-                  <button className="secondary" disabled={!!busy} onClick={() => window.confirm(`Give ${m.name} for life?`) && run(`mod-${m.key}`, 'setModule', { module: m.key, lifetime: true }, () => later(`${m.name} for life.`))}>Lifetime</button>
+                  <input className="usg-mid" type="date" value={ends[m.key] ?? (end ? endInput(end) : '')} onChange={(e) => setEnds({ ...ends, [m.key]: e.target.value })} />
+                  <button className="secondary" disabled={!!busy || !ends[m.key]} onClick={() => run(`mod-${m.key}`, 'setModule', { module: m.key, endDate: endOfDay(ends[m.key]) }, () => later(`${m.name} until ${ends[m.key]}.`))}>Save date</button>
+                  <button className="secondary" disabled={!!busy} onClick={async () => (await dialog.confirm({ title: `Give ${m.name} for life?`, message: 'The module never ends for this center.', ok: 'Give for life' })) && run(`mod-${m.key}`, 'setModule', { module: m.key, lifetime: true }, () => later(`${m.name} for life.`))}>Lifetime</button>
                 </td>
                 <td>
                   {cur && (
                     <>
-                      <button className="secondary" disabled={!!busy} onClick={() => run(`susp-${m.key}`, 'suspendModule', { module: m.key, suspended: !cur.suspended }, () => later(cur.suspended ? `${m.name} unsuspended.` : `${m.name} suspended (data stays, read-only).`))}>{cur.suspended ? 'Unsuspend' : 'Suspend'}</button>
+                      <button className="warn-outline" disabled={!!busy} onClick={() => run(`susp-${m.key}`, 'suspendModule', { module: m.key, suspended: !cur.suspended }, () => later(cur.suspended ? `${m.name} unsuspended.` : `${m.name} suspended (data stays, read-only).`))}>{cur.suspended ? 'Unsuspend' : 'Suspend'}</button>
                       <button className="secondary" disabled={!!busy} onClick={() => run(`code-${m.key}`, 'addonCode', { module: m.key }, (r) => setCodes({ ...codes, [m.key]: r.code }))}>Add-on code</button>
-                      <button className="danger" disabled={!!busy} onClick={() => window.confirm(`Remove ${m.name} from this center? Its data stays on the server, read-only.`) && run(`rm-${m.key}`, 'removeModule', { module: m.key }, () => later(`${m.name} removed.`))}>Remove</button>
+                      <button className="danger" disabled={!!busy} onClick={async () => (await dialog.confirm({ title: `Remove ${m.name}?`, message: 'The module is taken away from this center. Its data stays on the server, read-only.', ok: 'Remove', tone: 'danger' })) && run(`rm-${m.key}`, 'removeModule', { module: m.key }, () => later(`${m.name} removed.`))}>Remove</button>
                       {codes[m.key] && <CopyChip value={codes[m.key]} />}
                     </>
                   )}
@@ -142,8 +149,10 @@ function ModulesBox({ device, run, busy, setInfo }) {
 
 // ----- one device: actions + history -----
 
-function DeviceActions({ device }) {
+function DeviceActions({ device, section }) {
   const app = useApp();
+  const dialog = useDialog();
+  const { one } = units(app);
   const fp = device.fingerprint;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -151,14 +160,14 @@ function DeviceActions({ device }) {
   const [months, setMonths] = useState('');
   const [amount, setAmount] = useState('');
   const [payNote, setPayNote] = useState('');
-  const [endDate, setEndDate] = useState(() => toDate(device.endAt)?.toISOString().slice(0, 10) || '');
+  const [endDate, setEndDate] = useState(() => endInput(device.endAt));
   const [note, setNote] = useState(device.note || '');
-  const [licence, setLicence] = useState(null);
+  const [licenceCode, setLicence] = useState(null);
   const lifetime = device.plan === 'lifetime';
   const events = useCollection(`${app.key}Events`, where('fingerprint', '==', fp), limit(100));
 
   // Keep the inputs in step with the live record (e.g. after a renewal changed the end date).
-  const endIso = toDate(device.endAt)?.toISOString().slice(0, 10) || '';
+  const endIso = endInput(device.endAt);
   useEffect(() => setEndDate(endIso), [endIso]);
   useEffect(() => setNote(device.note || ''), [device.note]);
 
@@ -176,11 +185,15 @@ function DeviceActions({ device }) {
     }
   }
 
-  function renew(n) {
+  async function renew(n) {
     const label = n === 12 ? '1 year' : `${n} month${n > 1 ? 's' : ''}`;
-    if (!window.confirm(`Renew ${device.hospitalName || 'this PC'} for ${label}?`)) return;
+    if (!(await dialog.confirm({
+      title: `Renew for ${label}?`,
+      message: <>{device.hospitalName || `This ${one}`} · now ends {fmtEnd(device.endAt)}{amount ? <><br />Amount: {amount}</> : null}{payNote ? <><br />Note: {payNote}</> : null}</>,
+      ok: `Renew ${label}`,
+    }))) return;
     run(`renew${n}`, 'renew', { months: n, amount, note: payNote }, (r) => {
-      setInfo(`Renewed until ${fmtDate(r.endAt)}. The PC picks it up at its next sync (within 12 hours when online, or "Check for renewal").`);
+      setInfo(`Renewed until ${fmtEnd(r.endAt)}. The PC picks it up at its next sync (within 12 hours when online, or "Check for renewal").`);
       setMonths('');
       setAmount('');
       setPayNote('');
@@ -192,12 +205,14 @@ function DeviceActions({ device }) {
     [events]
   );
 
+  const licence = section === 'licence';
+  const history = section === 'history';
   return (
     <div className="usg-actions">
       {error && <div className="error">{error}</div>}
       {info && <div className="usg-info">{info}</div>}
 
-      {!lifetime && (
+      {licence && !lifetime && (
       <div className="usg-action-group">
         <span className="field-label">Renew subscription</span>
         <div className="card-actions">
@@ -212,23 +227,30 @@ function DeviceActions({ device }) {
       </div>
       )}
 
-      <div className="usg-action-group">
+      {licence && <div className="usg-action-group">
         <span className="field-label">Lifetime licence</span>
         <div className="card-actions">
           {lifetime ? (
             <>
               <span className="status status-success">Lifetime — activated, never ends</span>
-              <button className="secondary" disabled={!!busy} onClick={() => {
-                const d = window.prompt('End the lifetime licence?\n\nIt becomes a normal paid licence that ends on this date (YYYY-MM-DD):', '');
-                if (d === null) return;
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(d.trim())) { setError('Enter the date as YYYY-MM-DD.'); return; }
-                run('end', 'setEnd', { endDate: `${d.trim()}T23:59:59Z` }, () => setInfo(`Lifetime ended. The licence now ends on ${d.trim()}.`));
+              <button className="warn-outline" disabled={!!busy} onClick={async () => {
+                const d = await dialog.prompt({
+                  title: 'End the lifetime licence?',
+                  message: 'It becomes a normal paid licence that ends on the date you pick.',
+                  label: 'Licence ends on', input: 'date', required: true, ok: 'End lifetime', tone: 'warn',
+                });
+                if (!d) return;
+                run('end', 'setEnd', { endDate: endOfDay(d) }, () => setInfo(`Lifetime ended. The licence now ends on ${fmtEnd(endOfDay(d))}.`));
               }}>End lifetime…</button>
             </>
           ) : (
-            <button disabled={!!busy} onClick={() => {
-              const from = device.status === 'trial' ? ' (it is on a trial now)' : '';
-              if (!window.confirm(`Give ${device.hospitalName || 'this PC'} a LIFETIME licence${from}?\n\nIt never needs renewal. The amount and payment note above are saved with it.`)) return;
+            <button disabled={!!busy} onClick={async () => {
+              const from = device.status === 'trial' ? ' It is on a trial now.' : '';
+              if (!(await dialog.confirm({
+                title: 'Give a lifetime licence?',
+                message: `${device.hospitalName || `This ${one}`} never needs renewal again.${from} The amount and payment note above are saved with it.`,
+                ok: 'Make lifetime',
+              }))) return;
               run('lifetime', 'lifetime', { amount, note: payNote }, () => {
                 setInfo('Lifetime licence given. The PC picks it up at its next sync (within 12 hours when online, or "Check licence now").');
                 setAmount('');
@@ -240,17 +262,17 @@ function DeviceActions({ device }) {
         <span className="muted small">{lifetime
           ? 'No months or dates to manage: this licence is activated for good.'
           : 'Works from a trial or a paid licence. It never ends and needs nothing more from you.'}</span>
-      </div>
+      </div>}
 
-      <div className="usg-action-row">
+      {licence && <div className="usg-action-row">
         {!lifetime && (
         <div className="usg-action-group">
           <span className="field-label">Set exact end date</span>
           <div className="card-actions">
             <input className="usg-mid" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-            <button className="secondary" disabled={!!busy || !endDate} onClick={() => {
-              if (window.confirm(`Set the licence end to ${endDate} (end of that day, UTC)?`)) {
-                run('end', 'setEnd', { endDate: `${endDate}T23:59:59Z` }, () => setInfo('End date saved.'));
+            <button className="secondary" disabled={!!busy || !endDate || endDate === endIso} onClick={async () => {
+              if (await dialog.confirm({ title: 'Change the end date?', message: `The licence will end on ${fmtEnd(endOfDay(endDate))} (end of that day). Now: ${fmtEnd(device.endAt)}.`, ok: 'Save date' })) {
+                run('end', 'setEnd', { endDate: endOfDay(endDate) }, () => setInfo('End date saved.'));
               }
             }}>Save date</button>
           </div>
@@ -263,48 +285,52 @@ function DeviceActions({ device }) {
             {device.status === 'suspended' ? (
               <button disabled={!!busy} onClick={() => run('unsuspend', 'unsuspend', {}, () => setInfo('Suspension lifted.'))}>Lift suspension</button>
             ) : (
-              <button className="danger" disabled={!!busy} onClick={() => {
-                const reason = window.prompt('Suspend this PC? It locks at its next sync. Reason (optional):', '');
-                if (reason !== null) run('suspend', 'suspend', { reason }, () => setInfo('Suspended. The PC locks at its next sync.'));
+              <button className="warn-outline" disabled={!!busy} onClick={async () => {
+                const reason = await dialog.prompt({
+                  title: `Suspend this ${one}?`,
+                  message: `${device.hospitalName || `This ${one}`} locks at its next sync. You can lift it any time.`,
+                  label: 'Reason (optional, only you see it)', input: 'text', ok: 'Suspend', tone: 'warn',
+                });
+                if (reason !== null) run('suspend', 'suspend', { reason }, () => setInfo(`Suspended. The ${one} locks at its next sync.`));
               }}>Suspend</button>
             )}
             <label className="usg-check">
               <input type="checkbox" checked={device.testDevice === true} disabled={!!busy} onChange={(e) => run('test', 'setTestDevice', { value: e.target.checked })} />
-              Test PC (gets new versions first)
+              Test {one} (gets new versions first)
             </label>
           </div>
         </div>
-      </div>
+      </div>}
 
-      {app.modules && <ModulesBox device={device} run={run} busy={busy} setInfo={setInfo} />}
+      {section === 'modules' && app.modules && <ModulesBox device={device} run={run} busy={busy} setInfo={setInfo} />}
 
-      <div className="usg-action-group">
-        <span className="field-label">Licence for this PC (to read out on the phone)</span>
+      {licence && <div className="usg-action-group">
+        <span className="field-label">Licence for this {one} (to read out on the phone)</span>
         <div className="card-actions">
           <button className="secondary" disabled={!!busy} onClick={() => run('licence', 'licence', {}, (r) => setLicence(r))}>
             {busy === 'licence' ? 'Working…' : 'Show activation code'}
           </button>
-          {licence && <CopyChip value={licence.code} />}
-          {licence && <CopyChip value={licence.token} label="licence token" />}
+          {licenceCode && <CopyChip value={licenceCode.code} />}
+          {licenceCode && <CopyChip value={licenceCode.token} label="licence token" />}
         </div>
-      </div>
+      </div>}
 
-      <div className="usg-action-group">
+      {history && <div className="usg-action-group">
         <span className="field-label">Note (only you see this)</span>
         <div className="card-actions">
           <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
           <button className="secondary" disabled={!!busy || note === (device.note || '')} onClick={() => run('note', 'setNote', { note }, () => setInfo('Note saved.'))}>Save note</button>
         </div>
-      </div>
+      </div>}
 
-      <div className="usg-action-group">
+      {history && <div className="usg-action-group">
         <span className="field-label">History</span>
         {sortedEvents.length === 0 ? <span className="muted small">No events yet.</span> : (
           <ul className="usg-history">
             {sortedEvents.map((e) => (
               <li key={e.id}>
                 <span className="muted small">{fmtDate(e.at, true)}</span> {EVENT_TEXT[e.type] || e.type}
-                {e.type === 'renewed' && ` · ${e.months} month(s) → ${fmtDate(e.to)}`}
+                {e.type === 'renewed' && ` · ${e.months} month(s) → ${fmtEnd(e.to)}`}
                 {e.amount ? ` · ${e.amount}` : ''}
                 {e.note ? ` · ${e.note}` : ''}
                 {e.reason ? ` · ${e.reason}` : ''}
@@ -314,19 +340,21 @@ function DeviceActions({ device }) {
             ))}
           </ul>
         )}
-      </div>
+      </div>}
 
-      <div className="usg-action-group usg-danger-zone">
-        <span className="field-label">Reset this PC</span>
+      {licence && <div className="usg-action-group usg-danger-zone">
+        <span className="field-label danger-label">Danger zone · reset this {one}</span>
         <div className="card-actions">
-          <button className="danger" disabled={!!busy} onClick={() => {
-            if (window.confirm(`Forget this PC (${device.hospitalName || pcDisplayId(fp)})?\n\nIts next activation starts a NEW free trial. A copy of the record is kept in ${app.key}DeletedDevices.`)) {
-              run('delete', 'deleteDevice');
-            }
-          }}>Reset (forget PC)</button>
-          <span className="muted small">Only for a PC that should start over (e.g. testing). Normally use Suspend.</span>
+          <button className="danger" disabled={!!busy} onClick={async () => {
+            if (await dialog.confirm({
+              title: `Forget this ${one}?`,
+              message: <>{device.hospitalName || pcDisplayId(fp)}<br /><br />Its next activation starts a NEW free trial. A copy of the record is kept in {app.key}DeletedDevices. This cannot be undone here.</>,
+              ok: `Forget ${one}`, tone: 'danger',
+            })) run('delete', 'deleteDevice');
+          }}>Reset (forget {one})</button>
+          <span className="muted small">Only for a {one} that should start over (e.g. testing). Normally use Suspend.</span>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -458,11 +486,11 @@ function DeviceDetails({ d, tv }) {
       <div className="detail-col">
         <div className="detail-item"><span className="field-label">Fingerprint</span><code className="wrap">{d.fingerprint}</code></div>
         <div className="detail-item"><span className="field-label">Activated</span>{d.activatedVia || '—'} · {fmtDate(d.createdAt, true)}</div>
-        <div className="detail-item"><span className="field-label">Trial</span>{fmtDate(d.trialStartAt)} → {fmtDate(d.trialEndAt)}</div>
+        <div className="detail-item"><span className="field-label">Trial</span>{fmtDate(d.trialStartAt)} → {fmtEnd(d.trialEndAt)}</div>
         <div className="detail-item"><span className="field-label">Plan</span>{d.plan || '—'}{d.paidSince ? ` · paid since ${fmtDate(d.paidSince)}` : ''}</div>
       </div>
       <div className="detail-col">
-        <div className="detail-item"><span className="field-label">Licence ends</span>{d.plan === 'lifetime' ? 'Never (lifetime)' : <>{fmtDate(d.endAt, true)} ({daysLeft(d.endAt)} days)</>}</div>
+        <div className="detail-item"><span className="field-label">Licence ends</span>{d.plan === 'lifetime' ? 'Never (lifetime)' : <>{fmtEnd(d.endAt)} ({daysLeft(d.endAt)} days)</>}</div>
         <div className="detail-item"><span className="field-label">Version</span>{d.appVersion || '—'}</div>
         <div className="detail-item"><span className="field-label">Last sync</span>{fmtDate(d.lastSyncAt, true)}</div>
         <div className="detail-item"><span className="field-label">Last update check</span>{fmtDate(d.lastUpdateCheckAt, true)}</div>
@@ -474,9 +502,10 @@ function DeviceDetails({ d, tv }) {
 
 function DevicePage({ devices, fp }) {
   const app = useApp();
-  const unit = app.updatesOnly ? 'TV' : app.unit || 'PC';
-  const back = app.updatesOnly ? 'All TVs' : 'All hospitals / PCs';
-  if (devices === null) return <main><p className="muted">Loading…</p></main>;
+  const { one: unit, list } = units(app);
+  const back = app.updatesOnly ? 'All TVs' : `All ${list.toLowerCase()}`;
+  const [section, setSection] = useState(app.updatesOnly ? 'updates' : 'licence');
+  if (devices === null) return <main><Skeleton rows={6} /></main>;
   const d = devices.find((x) => (x.fingerprint || x.id || '').toLowerCase() === fp);
   return (
     <main>
@@ -490,16 +519,28 @@ function DevicePage({ devices, fp }) {
           <div className="section-head">
             <div>
               <h2>{d.hospitalName || d.model || unit} {!app.updatesOnly && <StatusBadge status={usgStatus(d)} />}</h2>
+              {!app.updatesOnly && <p className="device-ends">{d.plan === 'lifetime' ? 'Lifetime licence' : <>Ends {fmtEnd(d.endAt)} · {(() => { const n = daysLeft(d.endAt); return n === null ? '—' : n < 0 ? `${-n} days ago` : `${n} days left`; })()}</>} · version {d.appVersion || '—'}</p>}
               <p className="muted">
                 {d.hospitalId ? `#${d.hospitalId} · ` : ''}{unit} <CopyChip value={d.fingerprint} label={pcDisplayId(d.fingerprint)} />
                 {d.machineName ? ` · ${d.machineName}` : ''}{d.testDevice ? ` · test ${unit}` : ''}
               </p>
             </div>
           </div>
+          <nav className="subtabs" aria-label="Sections">
+            {[
+              !app.updatesOnly && ['licence', 'Licence'],
+              ['details', 'Details'],
+              ['updates', 'Updates'],
+              app.modules && !app.updatesOnly && ['modules', app.modules.length ? `${app.seatsLabel || 'PCs'} & modules` : app.seatsLabel || 'PCs'],
+              !app.updatesOnly && ['history', 'Notes & history'],
+            ].filter(Boolean).map(([k, t]) => (
+              <button key={k} className={section === k ? 'active' : ''} onClick={() => setSection(k)}>{t}</button>
+            ))}
+          </nav>
           <div className="card device-page-card">
-            <DeviceDetails d={d} tv={!!app.updatesOnly} />
-            <UpdateRuleBox key={`rule-${d.id}`} device={d} />
-            {!app.updatesOnly && <DeviceActions key={d.id} device={d} />}
+            {section === 'details' && <DeviceDetails d={d} tv={!!app.updatesOnly} />}
+            {section === 'updates' && <UpdateRuleBox key={`rule-${d.id}`} device={d} />}
+            {!app.updatesOnly && ['licence', 'modules', 'history'].includes(section) && <DeviceActions key={`${d.id}-${section}`} device={d} section={section} />}
           </div>
         </>
       )}
@@ -520,8 +561,8 @@ function DeviceCard({ d, app }) {
       <div className="muted small">#{d.hospitalId} · {d.hospital?.city || d.hospital?.address || 'no address'}</div>
       <div className="pc-card-grid">
         <div><span className="field-label">Contact</span>{d.hospital?.contactPerson || '—'}<div className="muted small">{d.hospital?.phone || ''}</div></div>
-        <div><span className="field-label">PC</span><code>{pcDisplayId(d.fingerprint)}</code><div className="muted small">{d.machineName || ''}{d.testDevice ? ' · test PC' : ''}</div></div>
-        <div><span className="field-label">Ends</span>{lifetime ? 'Never (lifetime)' : fmtDate(d.endAt)}</div>
+        <div><span className="field-label">{units(app).one}</span><code>{pcDisplayId(d.fingerprint)}</code><div className="muted small">{d.machineName || ''}{d.testDevice ? ` · test ${units(app).one}` : ''}</div></div>
+        <div><span className="field-label">Ends</span>{lifetime ? 'Never (lifetime)' : fmtEnd(d.endAt)}</div>
         <div><span className="field-label">Version</span>{d.appVersion || '—'}{d.updatePolicy && d.updatePolicy.mode !== 'default' && <div className="muted small">update: {ruleLabel(d.updatePolicy)}</div>}</div>
         <div className="pc-card-wide"><span className="field-label">Last online</span>{fmtDate(d.lastSyncAt || d.lastSeenAt, true)}</div>
       </div>
@@ -569,20 +610,21 @@ function DevicesTab({ devices }) {
     });
   }, [enriched, search, statusFilter, sortKey]);
 
-  if (devices === null) return <p className="muted">Loading…</p>;
+  const u = units(app);
+  if (devices === null) return <Skeleton rows={6} />;
 
   return (
     <div>
       <div className="section-head">
         <div>
-          <h2>{app.name}: Hospitals / PCs</h2>
-          <p className="muted">One row per PC. Renewals and suspensions reach the PC at its next sync (every 12 hours when online).</p>
+          <h2>{app.name}: {u.list}</h2>
+          <p className="muted">One row per {u.one}. Renewals and suspensions reach the {u.one} at its next sync (every 12 hours when online).</p>
         </div>
         <button className="secondary" onClick={() => exportCsv(filtered, app)} disabled={filtered.length === 0}>Export CSV</button>
       </div>
 
       <div className="stat-grid">
-        <div className="stat-card"><span className="stat-label">Total PCs</span><span className="stat-value">{stats.total}</span></div>
+        <div className="stat-card"><span className="stat-label">Total {u.many}</span><span className="stat-value">{stats.total}</span></div>
         <div className="stat-card stat-info"><span className="stat-label">On trial</span><span className="stat-value">{stats.trial}</span></div>
         <div className="stat-card stat-success"><span className="stat-label">Paid &amp; active</span><span className="stat-value">{stats.paid}</span></div>
         <div className="stat-card stat-warning"><span className="stat-label">Ending ≤ 7 days</span><span className="stat-value">{stats.ending}</span></div>
@@ -613,7 +655,7 @@ function DevicesTab({ devices }) {
       {mobile ? (
         <div className="card-list">
           {filtered.map((d) => <DeviceCard key={d.id} d={d} app={app} />)}
-          {filtered.length === 0 && <p className="muted empty-state">{enriched.length === 0 ? `No PC has activated the ${app.name} app yet.` : 'No PCs match your filters.'}</p>}
+          {filtered.length === 0 && <p className="muted empty-state">{enriched.length === 0 ? `No ${u.one} has activated ${app.name} yet.` : `No ${u.many} match your filters.`}</p>}
         </div>
       ) : (
       <div className="table-wrap">
@@ -623,7 +665,7 @@ function DevicesTab({ devices }) {
               <th></th>
               <th>Hospital</th>
               <th>Contact</th>
-              <th>PC</th>
+              <th>{u.one}</th>
               <th>Status</th>
               <th>Ends</th>
               <th>Version</th>
@@ -634,7 +676,7 @@ function DevicesTab({ devices }) {
             {filtered.map((d) => {
               return (
                 <React.Fragment key={d.id}>
-                  <tr className="table-row-clickable" title="Open this PC's page (Ctrl-click or middle-click: new tab)"
+                  <tr className="table-row-clickable" title={`Open this ${u.one}'s page (Ctrl-click or middle-click: new tab)`}
                     onClick={(e) => openDevice(e, app.key, d.fingerprint)}
                     onAuxClick={(e) => { if (e.button === 1) openDevice(e, app.key, d.fingerprint); }}>
                     <td className="expand-cell"><span className="chevron">›</span></td>
@@ -653,11 +695,11 @@ function DevicesTab({ devices }) {
                     <td>
                       <div className="contact-cell">
                         <CopyChip value={d.fingerprint} label={pcDisplayId(d.fingerprint)} />
-                        <span className="muted small">{d.machineName || ''}{d.testDevice ? ' · test PC' : ''}</span>
+                        <span className="muted small">{d.machineName || ''}{d.testDevice ? ` · test ${u.one}` : ''}</span>
                       </div>
                     </td>
                     <td><StatusBadge status={d._status} /></td>
-                    <td className="small">{d.plan === 'lifetime' ? 'Never (lifetime)' : fmtDate(d.endAt)}</td>
+                    <td className="small">{d.plan === 'lifetime' ? 'Never (lifetime)' : fmtEnd(d.endAt)}</td>
                     <td className="small">{d.appVersion || '—'}
                       {d.updatePolicy && d.updatePolicy.mode !== 'default' && <div className="muted small">update: {ruleLabel(d.updatePolicy)}</div>}</td>
                     <td className="small">{fmtDate(d.lastSyncAt || d.lastSeenAt, true)}</td>
@@ -666,7 +708,7 @@ function DevicesTab({ devices }) {
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={8} className="empty-state">{enriched.length === 0 ? `No PC has activated the ${app.name} app yet.` : 'No PCs match your filters.'}</td></tr>
+              <tr><td colSpan={8} className="empty-state">{enriched.length === 0 ? `No ${u.one} has activated ${app.name} yet.` : `No ${u.many} match your filters.`}</td></tr>
             )}
           </tbody>
         </table>
@@ -678,6 +720,8 @@ function DevicesTab({ devices }) {
 
 function ResetTab({ requests }) {
   const app = useApp();
+  const dialog = useDialog();
+  const { one } = units(app);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
   const pending = (requests || []).filter((r) => r.status === 'pending');
@@ -705,7 +749,7 @@ function ResetTab({ requests }) {
         <span className="count-pill">{pending.length} pending</span>
       </div>
       {error && <div className="error">{error}</div>}
-      {requests === null && <p className="muted">Loading…</p>}
+      {requests === null && <Skeleton rows={3} />}
       {requests && pending.length === 0 && <p className="muted empty-state">No pending requests.</p>}
       <div className="card-list">
         {pending.map((r) => (
@@ -721,7 +765,7 @@ function ResetTab({ requests }) {
               <div><span className="field-label">IP</span>{r.ip || '—'}</div>
             </div>
             <div className="card-actions">
-              <button className="danger" disabled={busyId === r.id} onClick={() => window.confirm('Reset this PC? Its next activation starts a NEW trial.') && decide(r.id, 'approveReset')}>
+              <button className="danger" disabled={busyId === r.id} onClick={async () => (await dialog.confirm({ title: 'Approve the reset?', message: <>{r.hospitalName || pcDisplayId(r.fingerprint)}<br /><br />The {one} is forgotten: its next activation starts a NEW free trial. Approve only a {one} you recognise.</>, ok: 'Approve reset', tone: 'danger' })) && decide(r.id, 'approveReset')}>
                 {busyId === r.id ? 'Working…' : 'Approve reset'}
               </button>
               <button className="secondary" disabled={busyId === r.id} onClick={() => decide(r.id, 'dismissReset')}>Dismiss</button>
@@ -745,6 +789,7 @@ function ResetTab({ requests }) {
 
 function UpdatesTab({ devices }) {
   const app = useApp();
+  const dialog = useDialog();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -766,8 +811,8 @@ function UpdatesTab({ devices }) {
 
   useEffect(() => { load(false); }, []);
 
-  async function act(name, action, fields, confirmText) {
-    if (confirmText && !window.confirm(confirmText)) return;
+  async function act(name, action, fields, ask) {
+    if (ask && !(await dialog.confirm(ask))) return;
     setBusy(name);
     setError('');
     try {
@@ -785,6 +830,8 @@ function UpdatesTab({ devices }) {
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
   }, [devices]);
   const testPcs = (devices || []).filter((d) => d.testDevice);
+  const bare = (v) => String(v || '').replace(/^v/i, '');
+  const onVersion = (v) => (devices || []).filter((d) => bare(d.appVersion) === bare(v)).length;
   const ruled = (devices || []).filter((d) => d.updatePolicy && d.updatePolicy.mode !== 'default');
 
   const config = data?.config || {};
@@ -816,13 +863,13 @@ function UpdatesTab({ devices }) {
         {config.paused ? (
           <button disabled={!!busy} onClick={() => act('pause', 'setPaused', { paused: false })}>Resume updates</button>
         ) : (
-          <button className="danger" disabled={!!busy} onClick={() => act('pause', 'setPaused', { paused: true }, `Pause updates? No customer ${unit} will be offered an update until you resume (test ${units} still are).`)}>Pause all updates</button>
+          <button className="warn-outline" disabled={!!busy} onClick={() => act('pause', 'setPaused', { paused: true }, { title: 'Pause all updates?', message: `No customer ${unit} is offered an update until you resume. Test ${units} still are.`, ok: 'Pause updates', tone: 'warn' })}>Pause all updates</button>
         )}
-        {released && <button className="secondary" disabled={!!busy} onClick={() => act('withdraw', 'setReleased', { version: '' }, `Withdraw ${released}? Customers will not be offered any update until you release one again.`)}>Withdraw released version</button>}
+        {released && <button className="secondary" disabled={!!busy} onClick={() => act('withdraw', 'setReleased', { version: '' }, { title: `Withdraw ${released}?`, message: 'Customers are not offered any update until you release one again. Nothing already installed changes.', ok: 'Withdraw', tone: 'warn' })}>Withdraw released version</button>}
       </div>
 
       <h3 className="usg-subhead">Releases on GitHub</h3>
-      {!data && !error && <p className="muted">Loading…</p>}
+      {!data && !error && <Skeleton rows={4} />}
       {data && (
         <div className="table-wrap stack-wrap">
           <table className="table stack-table">
@@ -834,14 +881,25 @@ function UpdatesTab({ devices }) {
                 const isReleased = released && r.version.replace(/^v/i, '') === String(released).replace(/^v/i, '');
                 return (
                   <tr key={r.id}>
-                    <td className="stack-title"><strong>{r.version}</strong>{r.prerelease && <span className="badge usg-badge-gap">pre-release</span>}<div className="muted small">{r.name}</div></td>
+                    <td className="stack-title"><strong>{r.version}</strong>{r.prerelease && <span className="badge usg-badge-gap">pre-release</span>}<div className="muted small">{r.name}</div>
+                      <div className="small rel-count">{onVersion(r.version)} {onVersion(r.version) === 1 ? unit : units} on it</div>
+                      {r.notes && (
+                        <details className="rel-notes">
+                          <summary>Release notes</summary>
+                          <pre>{r.notes}</pre>
+                        </details>
+                      )}</td>
                     <td className="small" data-label="Published">{fmtDate(r.publishedAt, true)}</td>
                     <td className="small wrap" data-label="Package">{r.zip ? `${r.zip.name} (${(r.zip.size / 1048576).toFixed(1)} MB)` : '—'}</td>
                     <td data-label="Signature">{r.manifest ? <span className="status status-success">Signed ✓</span> : <span className="status status-danger" title={r.problem}>Not usable</span>}
                       {!r.manifest && <div className="muted small">{r.problem}</div>}</td>
                     <td className="stack-action">
                       {isReleased ? <span className="status status-success">Live for all</span> : (
-                        <button disabled={!!busy || !r.manifest || r.prerelease} onClick={() => act(`rel-${r.id}`, 'setReleased', { version: r.version }, `Release ${r.version} to ALL customer ${units}?\n\nTip: try it on a test ${unit} first.`)}>
+                        <button disabled={!!busy || !r.manifest || r.prerelease} onClick={() => act(`rel-${r.id}`, 'setReleased', { version: r.version }, {
+                          title: `Release ${r.version} to all?`,
+                          message: <>Every customer {unit} is offered {r.version} at its next update check (about 6 hours).<br /><br />Now released: {released || 'none'} · {onVersion(r.version)} {units} already run {r.version} · test {units}: {testPcs.length}.</>,
+                          ok: `Release ${r.version}`,
+                        })}>
                           {busy === `rel-${r.id}` ? 'Working…' : 'Release to all'}
                         </button>
                       )}
@@ -863,7 +921,7 @@ function UpdatesTab({ devices }) {
         <div>
           <h3 className="usg-subhead">Test {units}</h3>
           {testPcs.length === 0 ? (
-            <p className="muted small">None. Mark a {unit} as "Test {unit}" in its row on the {app.updatesOnly ? 'TVs' : 'Hospitals / PCs'} tab.</p>
+            <p className="muted small">None. Mark a {unit} as "Test {unit}" on its page ({app.updatesOnly ? 'TVs' : unitsOf(app).list} tab).</p>
           ) : (
             <ul className="usg-history">{testPcs.map((d) => <li key={d.id}>{d.hospitalName || d.model || 'TV'} · {pcDisplayId(d.fingerprint)} · {d.appVersion || '—'}</li>)}</ul>
           )}
@@ -895,12 +953,13 @@ function UpdatesTab({ devices }) {
 
 function TvsTab({ devices }) {
   const app = useApp();
+  const dialog = useDialog();
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
-  async function act(name, action, fields, confirmText) {
-    if (confirmText && !window.confirm(confirmText)) return;
+  async function act(name, action, fields, ask) {
+    if (ask && !(await dialog.confirm(ask))) return;
     setBusy(name);
     setError('');
     try {
@@ -974,15 +1033,15 @@ function TvsTab({ devices }) {
                       className="secondary"
                       disabled={!!busy}
                       onClick={() => act(`test-${d.id}`, 'setTestDevice', { fingerprint: d.fingerprint, value: !d.testDevice },
-                        d.testDevice ? null : 'Make this a Test TV?\n\nIt will be offered the newest signed release, pre-releases included, before every other TV.')}
+                        d.testDevice ? null : { title: 'Make this a Test TV?', message: 'It is offered the newest signed release, pre-releases included, before every other TV.', ok: 'Make Test TV' })}
                     >
                       {busy === `test-${d.id}` ? 'Working…' : d.testDevice ? 'Stop testing' : 'Make Test TV'}
                     </button>
                     <button
                       className="secondary"
                       disabled={!!busy}
-                      onClick={() => {
-                        const note = window.prompt('Note for this TV (which ward, which room):', d.note || '');
+                      onClick={async () => {
+                        const note = await dialog.prompt({ title: 'Note for this TV', label: 'Which ward, which room', input: 'text', value: d.note || '', ok: 'Save note' });
                         if (note !== null) act(`note-${d.id}`, 'setNote', { fingerprint: d.fingerprint, note });
                       }}
                     >
@@ -992,7 +1051,7 @@ function TvsTab({ devices }) {
                       className="danger"
                       disabled={!!busy}
                       onClick={() => act(`del-${d.id}`, 'deleteDevice', { fingerprint: d.fingerprint },
-                        'Forget this TV?\n\nIts next update check creates the row again, without the Test TV flag. Nothing on the TV changes.')}
+                        { title: 'Forget this TV?', message: 'Its next update check creates the row again, without the Test TV flag. Nothing on the TV changes.', ok: 'Forget TV', tone: 'danger' })}
                     >
                       Forget
                     </button>
@@ -1012,37 +1071,78 @@ function TvsTab({ devices }) {
   );
 }
 
+const ACTIVITY_PAGE = 300;
+
 function ActivityTab() {
   const app = useApp();
-  const events = useCollection(`${app.key}Events`, orderBy('at', 'desc'), limit(200));
+  const [max, setMax] = useState(ACTIVITY_PAGE);
+  const events = useCollection(`${app.key}Events`, orderBy('at', 'desc'), limit(max), String(max));
+  const [search, setSearch] = useState('');
+  const [type, setType] = useState('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+
+  const types = useMemo(() => [...new Set((events || []).map((e) => e.type))].sort(), [events]);
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const f = from ? new Date(`${from}T00:00:00`).getTime() : null;
+    const t = to ? new Date(`${to}T23:59:59`).getTime() : null;
+    return (events || []).filter((e) => {
+      if (type !== 'all' && e.type !== type) return false;
+      const at = toDate(e.at)?.getTime() ?? 0;
+      if (f !== null && at < f) return false;
+      if (t !== null && at > t) return false;
+      if (!q) return true;
+      return [e.hospitalName, e.fingerprint && pcDisplayId(e.fingerprint), e.note, e.reason, e.version, e.amount, e.by, EVENT_TEXT[e.type]]
+        .filter(Boolean).some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [events, search, type, from, to]);
+  const filtering = search || type !== 'all' || from || to;
+
   return (
     <div>
       <div className="section-head">
         <div>
           <h2>Activity</h2>
-          <p className="muted">The latest 200 events: activations, renewals, suspensions, resets, update releases.</p>
+          <p className="muted">Activations, renewals, suspensions, resets and update releases, newest first.</p>
         </div>
       </div>
-      {events === null ? <p className="muted">Loading…</p> : (
-        <div className="table-wrap stack-wrap">
-          <table className="table stack-table">
-            <thead><tr><th>When</th><th>Event</th><th>Hospital / PC</th><th>Details</th></tr></thead>
-            <tbody>
-              {events.map((e) => (
-                <tr key={e.id}>
-                  <td className="small stack-when">{fmtDate(e.at, true)}</td>
-                  <td className="stack-title"><strong>{EVENT_TEXT[e.type] || e.type}</strong></td>
-                  <td className="small" data-label="Hospital / PC">{e.hospitalName || ''}{e.fingerprint ? ` ${pcDisplayId(e.fingerprint)}` : ''}</td>
-                  <td className="small" data-label="Details">
-                    {[e.months && `${e.months} month(s)`, e.to && `→ ${fmtDate(e.to)}`, e.rule, e.amount, e.note, e.reason, e.version, e.via, e.trialDays && `${e.trialDays}-day trial`, e.by]
-                      .filter(Boolean).join(' · ')}
-                  </td>
-                </tr>
-              ))}
-              {events.length === 0 && <tr><td colSpan={4} className="empty-state">Nothing yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
+      <div className="toolbar">
+        <input className="search-input" type="search" placeholder="Search hospital, PC ID, note, version…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="all">All events</option>
+          {types.map((t) => <option key={t} value={t}>{EVENT_TEXT[t] || t}</option>)}
+        </select>
+        <label className="date-filter"><span className="muted small">From</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="date-filter"><span className="muted small">To</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        {filtering && <button className="secondary" onClick={() => { setSearch(''); setType('all'); setFrom(''); setTo(''); }}>Clear</button>}
+      </div>
+      {events === null ? <Skeleton rows={6} /> : (
+        <>
+          <p className="muted result-count">{shown.length} of {events.length} loaded event{events.length === 1 ? '' : 's'} shown</p>
+          <div className="table-wrap stack-wrap">
+            <table className="table stack-table">
+              <thead><tr><th>When</th><th>Event</th><th>Hospital / PC</th><th>Details</th></tr></thead>
+              <tbody>
+                {shown.map((e) => (
+                  <tr key={e.id}>
+                    <td className="small stack-when">{fmtDate(e.at, true)}</td>
+                    <td className="stack-title"><strong>{EVENT_TEXT[e.type] || e.type}</strong></td>
+                    <td className="small" data-label="Hospital / PC">{e.hospitalName || ''}{e.fingerprint ? ` ${pcDisplayId(e.fingerprint)}` : ''}</td>
+                    <td className="small" data-label="Details">
+                      {[e.months && `${e.months} month(s)`, e.to && `→ ${fmtEnd(e.to)}`, e.rule, e.amount, e.note, e.reason, e.version, e.via, e.trialDays && `${e.trialDays}-day trial`, e.by]
+                        .filter(Boolean).join(' · ')}
+                    </td>
+                  </tr>
+                ))}
+                {shown.length === 0 && <tr><td colSpan={4} className="empty-state">{events.length === 0 ? 'Nothing yet.' : 'No event matches.'}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {events.length >= max && (
+            <div className="load-more"><button className="secondary" onClick={() => setMax(max + ACTIVITY_PAGE)}>Load older events</button></div>
+          )}
+        </>
       )}
     </div>
   );
@@ -1065,7 +1165,7 @@ function SettingsTab() {
     setMessage('');
     try {
       await appAdmin(app, 'saveSettings', { trialDays: Number(trialDays) });
-      setMessage('Saved. New PCs get this trial length; existing trials are not changed.');
+      setMessage(`Saved. New ${units(app).many} get this trial length; existing trials are not changed.`);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -1084,7 +1184,7 @@ function SettingsTab() {
       {error && <div className="error">{error}</div>}
       {message && <div className="usg-info">{message}</div>}
       <div className="card">
-        <span className="field-label">Free trial for a new PC (days)</span>
+        <span className="field-label">Free trial for a new {units(app).one} (days)</span>
         <div className="card-actions">
           <input className="usg-narrow" type="number" min="1" max="365" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
           <button disabled={busy || !trialDays || Number(trialDays) === current} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
@@ -1095,11 +1195,11 @@ function SettingsTab() {
   );
 }
 
-function PanelBody() {
+function PanelBody({ initialTab }) {
   const app = useApp();
   // An updates-only app (the TV) has no licences, no trials and no reset requests, so it opens on Updates and
   // shows only those two tabs. Nothing licence-related is rendered for it at all.
-  const [tab, setTab] = useState(app.updatesOnly ? 'updates' : 'devices');
+  const [tab, setTab] = useState(initialTab || (app.updatesOnly ? 'updates' : 'devices'));
   const devices = useCollection(`${app.key}Devices`, orderBy('createdAt', 'desc'));
   const resets = useCollection(app.updatesOnly ? null : `${app.key}ResetRequests`, orderBy('createdAt', 'desc'), limit(100));
   const pendingResets = (resets || []).filter((r) => r.status === 'pending').length;
@@ -1131,7 +1231,7 @@ function PanelBody() {
   return (
     <>
       <nav className="tabs" ref={tabsRef}>
-        <button className={tab === 'devices' ? 'active' : ''} onClick={() => setTab('devices')}>Hospitals / PCs</button>
+        <button className={tab === 'devices' ? 'active' : ''} onClick={() => setTab('devices')}>{units(app).list}</button>
         <button className={tab === 'resets' ? 'active' : ''} onClick={() => setTab('resets')}>
           Reset requests{pendingResets > 0 && <span className="tab-badge">{pendingResets}</span>}
         </button>
@@ -1150,10 +1250,10 @@ function PanelBody() {
   );
 }
 
-export default function LicencePanel({ app }) {
+export default function LicencePanel({ app, initialTab }) {
   return (
     <AppContext.Provider value={app}>
-      <PanelBody />
+      <PanelBody initialTab={initialTab} />
     </AppContext.Provider>
   );
 }

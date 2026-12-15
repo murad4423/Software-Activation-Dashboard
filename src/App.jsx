@@ -5,6 +5,7 @@ import Login from './Login.jsx';
 import Dashboard from './Dashboard.jsx';
 import UsgActivatePage from './usg/UsgActivatePage.jsx';
 import { APPS } from './usg/apps.js';
+import { DialogProvider } from './ui/Dialog.jsx';
 
 export default function App() {
   const [user, setUser] = useState(undefined); // undefined = loading, null = signed out
@@ -21,6 +22,6 @@ export default function App() {
 
   if (activateApp) return <UsgActivatePage app={activateApp} />;
 
-  if (user === undefined) return <div className="loading">Loading…</div>;
-  return user ? <Dashboard /> : <Login />;
+  if (user === undefined) return <div className="loading"><span className="spinner" aria-label="Loading" /></div>;
+  return <DialogProvider>{user ? <Dashboard /> : <Login />}</DialogProvider>;
 }
