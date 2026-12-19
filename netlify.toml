@@ -353,6 +353,46 @@
   to = "/.netlify/functions/monitor-not-found"
   status = 404
 
+# ---------------------------------------------------------------------------
+# SmartMed Endo Report (endoscopy pictures, video and reports) - everything under /endo/. Licensed like USG Reporting (one PC, no seats or modules).
+# The public /endo/activate page (QR code on the PC -> phone) is served by the SPA fallback below.
+# ---------------------------------------------------------------------------
+[[redirects]]
+  from = "/endo/api/activate"
+  to = "/.netlify/functions/endo-activate"
+  status = 200
+
+[[redirects]]
+  from = "/endo/api/sync"
+  to = "/.netlify/functions/endo-sync"
+  status = 200
+
+[[redirects]]
+  from = "/endo/api/dev-reset-request"
+  to = "/.netlify/functions/endo-dev-reset-request"
+  status = 200
+
+[[redirects]]
+  from = "/endo/api/offline-activate"
+  to = "/.netlify/functions/endo-offline-activate"
+  status = 200
+
+[[redirects]]
+  from = "/endo/api/update"
+  to = "/.netlify/functions/endo-update"
+  status = 200
+
+[[redirects]]
+  from = "/endo/api/update/download"
+  to = "/.netlify/functions/endo-update-download"
+  status = 200
+
+# Anything else under /endo/api/ is a JSON 404, never the dashboard's HTML.
+[[redirects]]
+  from = "/endo/api/*"
+  to = "/.netlify/functions/endo-not-found"
+  status = 404
+
 # SPA fallback for the React dashboard (client-side routing)
 [[redirects]]
   from = "/*"

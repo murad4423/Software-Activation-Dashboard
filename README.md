@@ -8,6 +8,7 @@ Netlify Functions backend + React admin dashboard for the desktop apps that use 
 | **USG Reporting** | `/usg/api/*`, `/usg/activate` | `usg*` | `usg-reporting-main-code` |
 | **SmartMed X-ray Report** | `/xray/api/*`, `/xray/activate` | `xray*` | `SmartMed-X-Ray-Repoting-main-code` |
 | **SmartMed Display Hub** | `/displayhub/api/*`, `/displayhub/activate` | `displayhub*` | `SmartMed-Display-Hub` |
+| **SmartMed Endo Report** | `/endo/api/*`, `/endo/activate` | `endo*` | not published yet |
 | **SmartMed Vision Chart** (Android TV) | `/visionchart/api/*`, `/visionchart/activate` | `visionchart*` | `SmartMed-Vision-Chart` |
 
 Each app has its own licence key, update-signing key, collections and GitHub releases, so a licence for one never
@@ -62,6 +63,7 @@ counters, every app, live there).
 | `DISPLAYHUB_GITHUB_OWNER` / `DISPLAYHUB_GITHUB_REPO` / `DISPLAYHUB_GITHUB_TOKEN` | `murad4423` / `SmartMed-Display-Hub` + token |
 | `VISIONCHART_LICENSE_PRIVATE_KEY` | text of `Related File\Licence Key\VISIONCHART-License-Keys\license-private-key.pem` (secret) |
 | `VISIONCHART_GITHUB_OWNER` / `VISIONCHART_GITHUB_REPO` / `VISIONCHART_GITHUB_TOKEN` | `murad4423` / the Vision Chart releases repo + token ("Contents: Read-only") |
+| `ENDO_LICENSE_PRIVATE_KEY` | text of `Related File\Licence Key\ENDO-License-Keys\license-private-key.pem` (secret) |
 | `DISPLAYHUBTV_GITHUB_OWNER` / `DISPLAYHUBTV_GITHUB_REPO` / `DISPLAYHUBTV_GITHUB_TOKEN` | `murad4423` / `SmartMed-Display-Hub-TV` + token (the TV app's own private repo, where its releases are published) |
 
 The server checks each licence key against the app's public key and says exactly what is wrong if a key is missing,

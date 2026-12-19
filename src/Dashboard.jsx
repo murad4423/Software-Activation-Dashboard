@@ -9,7 +9,7 @@ import { useDialog } from './ui/Dialog.jsx';
 
 // All the products use the same licence system; the switch picks the one shown, and ALL (the start page) shows every
 // product at once. The TV app is on the end: same update system, no licence (apps.js -> updatesOnly).
-const PRODUCTS = [APPS.smrg, APPS.usg, APPS.xray, APPS.displayhub, APPS.visionchart, APPS.diagnostic, APPS.central, APPS.monitor, APPS.displayhubtv];
+const PRODUCTS = [APPS.smrg, APPS.usg, APPS.xray, APPS.endo, APPS.displayhub, APPS.visionchart, APPS.diagnostic, APPS.central, APPS.monitor, APPS.displayhubtv];
 const ALL = 'all';
 
 function readProduct() {

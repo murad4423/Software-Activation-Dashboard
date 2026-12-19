@@ -89,6 +89,15 @@ export const APPS = {
     seatsHint: 'Room devices allowed',
     modules: [],
   },
+  // Endoscopy: live video, pictures, recordings and reports. One licence per PC, like USG and X-ray.
+  endo: {
+    key: 'endo',
+    mark: 'ENDO',
+    name: 'SmartMed Endo Report',
+    fullName: 'SmartMed Endo Report (endoscopy)',
+    resetFlag: '--endo-dev-license-reset',
+    licenceFileExtension: 'endolicense',
+  },
   // The Android TV app. It is not licensed and never activates — the Hub drives it on the hospital LAN — so this
   // panel shows only Updates and the list of TVs. Its records are created by the TVs' own update checks.
   displayhubtv: {

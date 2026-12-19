@@ -6,6 +6,7 @@
 //   SMRG (Smart Medical Report Gen.) /smrg/api/*, /smrg/activate, collections smrg*
 //   SmartMed X-ray Report            /xray/api/*, /xray/activate, collections xray*
 //   SmartMed Display Hub             /displayhub/api/*, /displayhub/activate, collections displayhub*
+//   SmartMed Endo Report             /endo/api/*, /endo/activate, collections endo*
 //   SmartMed Display Hub TV          /displayhubtv/api/*  (UPDATES ONLY — no licence, see its entry below)
 //
 // Every product has its OWN key pair, so nothing of one works for another. (X-ray was built from the USG app and
@@ -270,6 +271,30 @@ export const PRODUCTS = {
     addonPrefix: 'MONM1',
     /** Room devices a new (trial) site may have; changed per site in the dashboard. */
     defaultSeats: 5,
+  },
+  endo: {
+    id: 'endo',
+    name: 'SmartMed Endo Report',
+    /** Endoscopy: live video, pictures, recordings and reports on one Windows PC. Licensed like USG Reporting: no seats, no modules. */
+    issuer: 'endo-license',
+    codePrefix: 'ENDO1',
+    // Firestore: endoDevices, endoEvents, endoConfig, endoResetRequests, endoDeletedDevices.
+    collectionPrefix: 'endo',
+    rateLimitPrefix: 'endo:',
+    licenceKeyEnv: 'ENDO_LICENSE_PRIVATE_KEY',
+    licenceKeyHelp: 'Put the full text of license-private-key.pem (Related File\\Licence Key\\ENDO-License-Keys) into ENDO_LICENSE_PRIVATE_KEY, then redeploy.',
+    /** Same as LicenseToken.PublicKeySpki in SmartMed Endo Report (keys made 2026-12-20 — ENDO-License-Keys). */
+    licencePublicKey:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsKtXnHMhK8g+x7J76xz3nOR14CS2+I/0LOmgug2U1qga4AfdeGssCB9ol2ai0LWwwelg1sTOK/KXSba2y2S1SA==',
+    /** For the online update, which the program does not have yet (0.1.x). */
+    updatePublicKey:
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEE2Ib/sY9S6y+dD0BD2EU7WY2JvHB1TFlUHR8EGn0n1ZsyPsn3cXnLb39+lMTTDUJklfI1OfkUGWhGGDuoL1NfQ==',
+    updateMessagePrefix: 'ENDOUPD1',
+    updateManifestFormat: 'endo-update-1',
+    packageExtension: '.exe',
+    signTool: 'tools/sign-update.mjs',
+    github: { ownerEnv: 'ENDO_GITHUB_OWNER', repoEnv: 'ENDO_GITHUB_REPO', tokenEnv: 'ENDO_GITHUB_TOKEN' },
+    userAgent: 'endo-update-server',
   },
 };
 
